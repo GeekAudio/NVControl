@@ -147,6 +147,7 @@ public struct GpuHardwareInfo: Equatable, Sendable {
 
 public struct DisplayInfo: Identifiable, Equatable, Sendable {
     public let id: String
+    public let displayID: UInt32
     public let name: String
     public let pixelWidth: Int
     public let pixelHeight: Int
@@ -154,18 +155,22 @@ public struct DisplayInfo: Identifiable, Equatable, Sendable {
     public let refreshHz: Int
     public let supportsEDR: Bool
     public let maxEDRHeadroom: Double
+    public let availableModes: [DisplayModeOption]
 
     public init(
         id: String,
+        displayID: UInt32 = 0,
         name: String,
         pixelWidth: Int,
         pixelHeight: Int,
         scaleFactor: Double,
         refreshHz: Int,
         supportsEDR: Bool,
-        maxEDRHeadroom: Double
+        maxEDRHeadroom: Double,
+        availableModes: [DisplayModeOption] = []
     ) {
         self.id = id
+        self.displayID = displayID
         self.name = name
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
@@ -173,6 +178,7 @@ public struct DisplayInfo: Identifiable, Equatable, Sendable {
         self.refreshHz = refreshHz
         self.supportsEDR = supportsEDR
         self.maxEDRHeadroom = maxEDRHeadroom
+        self.availableModes = availableModes
     }
 
     public var logicalResolution: String {

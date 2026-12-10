@@ -206,4 +206,20 @@ final class NVControlCoreTests: XCTestCase {
         let rtd3 = DriverCatalog.byId["rtd3"]!
         XCTAssertEqual(try ConfigEngine.normalize(rtd3, rawValue: "on"), "1")
     }
+
+    func testLiveColorLUTComputationAndSysctlAllowlist() {
+        let neutral = LiveDisplayControl.computeLUTTables(tone: LiveColorTone())
+        XCTAssertEqual(neutral.r.count, 256)
+        XCTAssertEqual(Double(neutral.r.first!), 0.0, accuracy: 0.001)
+        XCTAssertEqual(Double(neutral.r.last!), 1.0, accuracy: 0.001)
+        XCTAssertEqual(Double(neutral.g[128]), Double(neutral.b[128]), accuracy: 0.001)
+
+        let warm = LiveDisplayControl.computeLUTTables(tone: LiveColorTone(gamma: 1.15, contrast: 1.1, warmth: 0.2))
+        XCTAssertGreaterThan(warm.r[200], warm.b[200])
+        XCTAssertTrue(warm.r.allSatisfy { $0 >= 0 && $0 <= 1 })
+
+        XCTAssertTrue(SystemAccess.allowedLiveSysctls.contains("debug.nvrm_tgp_enable"))
+        XCTAssertTrue(SystemAccess.allowedLiveSysctls.contains("debug.nvrmfb_flip_interval"))
+        XCTAssertFalse(SystemAccess.allowedLiveSysctls.contains("kern.boottime"))
+    }
 }

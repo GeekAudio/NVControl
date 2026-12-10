@@ -13,6 +13,20 @@ public struct DriverBinaryInfo: Identifiable, Equatable, Sendable {
     public let modifiedAt: Date?
 }
 
+public struct LiveKernelControls: Equatable, Sendable {
+    public var tgpEnable: Int32?
+    public var flipInterval: Int32?
+    public var iopAsync: Int32?
+    public var surfaceGpuOn: Int32?
+
+    public init(tgpEnable: Int32? = nil, flipInterval: Int32? = nil, iopAsync: Int32? = nil, surfaceGpuOn: Int32? = nil) {
+        self.tgpEnable = tgpEnable
+        self.flipInterval = flipInterval
+        self.iopAsync = iopAsync
+        self.surfaceGpuOn = surfaceGpuOn
+    }
+}
+
 public enum SystemCommandError: Error, LocalizedError, Sendable {
     case cancelledByUser
     case executionFailed(String)
@@ -92,6 +106,29 @@ public enum SystemAccess {
             t.swapTotalMB = Double(swap.xsu_total) / (1024.0 * 1024.0)
         }
         return t
+    }
+
+    public static let allowedLiveSysctls: Set<String> = [
+        "debug.nvrm_tgp_enable",
+        "debug.nvrmfb_flip_interval",
+        "debug.nvaccel_iop_async",
+        "debug.nvaccel_surface_gpu_on"
+    ]
+
+    public static func readLiveKernelControls() -> LiveKernelControls {
+        LiveKernelControls(
+            tgpEnable: readSysctlInt32("debug.nvrm_tgp_enable"),
+            flipInterval: readSysctlInt32("debug.nvrmfb_flip_interval"),
+            iopAsync: readSysctlInt32("debug.nvaccel_iop_async"),
+            surfaceGpuOn: readSysctlInt32("debug.nvaccel_surface_gpu_on")
+        )
+    }
+
+    public static func setLiveSysctl(name: String, value: Int32) async throws {
+        guard allowedLiveSysctls.contains(name), (value == 0 || value == 1) else {
+            throw SystemCommandError.executionFailed("Refused invalid live sysctl \(name)=\(value)")
+        }
+        try await runPrivilegedShell("/usr/sbin/sysctl -w \(shellSingleQuote("\(name)=\(value)"))")
     }
 
     // MARK: - GPU Metal Hardware Discovery

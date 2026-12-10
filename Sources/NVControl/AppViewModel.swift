@@ -123,6 +123,8 @@ final class AppViewModel {
     // Live telemetry
     var smi: SmiSnapshot = SmiSnapshot()
     var kernel: KernelTelemetry = KernelTelemetry()
+    var liveControls: LiveKernelControls = LiveKernelControls()
+    var liveColorTone: LiveColorTone = LiveColorTone()
     var history: [TelemetrySample] = []
 
     // Config state
@@ -307,16 +309,67 @@ final class AppViewModel {
             let pxW = Int((screen.frame.width * screen.backingScaleFactor).rounded())
             let pxH = Int((screen.frame.height * screen.backingScaleFactor).rounded())
             let edr = Double(screen.maximumPotentialExtendedDynamicRangeColorComponentValue)
+            let num = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            let did = num?.uint32Value ?? 0
+            let modes = did != 0 ? LiveDisplayControl.availableModes(for: did) : []
             return DisplayInfo(
                 id: "\(idx)-\(screen.localizedName)",
+                displayID: did,
                 name: screen.localizedName,
                 pixelWidth: pxW,
                 pixelHeight: pxH,
                 scaleFactor: scale,
                 refreshHz: screen.maximumFramesPerSecond,
                 supportsEDR: edr > 1.05,
-                maxEDRHeadroom: edr
+                maxEDRHeadroom: edr,
+                availableModes: modes
             )
+        }
+    }
+
+    func applyLiveDisplayMode(displayID: UInt32, option: DisplayModeOption) {
+        guard displayID != 0 else { return }
+        if LiveDisplayControl.applyDisplayMode(displayID: displayID, option: option) {
+            refreshDisplays()
+            showToast(
+                l10n.t("Đã chuyển ngay sang \(option.resolutionLabel) · \(option.refreshHz) Hz (không cần reboot).",
+                       "Switched live to \(option.resolutionLabel) · \(option.refreshHz) Hz (no reboot)."),
+                isError: false
+            )
+        } else {
+            showToast(l10n.t("Không thể chuyển chế độ hiển thị này.", "Failed to switch display mode."), isError: true)
+        }
+    }
+
+    func updateLiveColorTone(_ tone: LiveColorTone) {
+        liveColorTone = tone
+        LiveDisplayControl.applyLiveColorTone(tone)
+    }
+
+    func resetLiveColorTone() {
+        liveColorTone = LiveColorTone()
+        LiveDisplayControl.resetColorTone()
+        showToast(l10n.t("Đã khôi phục LUT màu mặc định của màn hình.", "Restored default display ColorSync LUT."), isError: false)
+    }
+
+    func toggleLiveSysctl(name: String, enabled: Bool) async {
+        isApplying = true
+        defer { isApplying = false }
+        do {
+            try await SystemAccess.setLiveSysctl(name: name, value: enabled ? 1 : 0)
+            liveControls = SystemAccess.readLiveKernelControls()
+            kernel = SystemAccess.readKernelTelemetry()
+            showToast(
+                l10n.t("Đã áp dụng ngay \(name)=\(enabled ? 1 : 0) (không cần reboot).",
+                       "Applied \(name)=\(enabled ? 1 : 0) live (no reboot)."),
+                isError: false
+            )
+        } catch let err as SystemCommandError where err == .cancelledByUser {
+            liveControls = SystemAccess.readLiveKernelControls()
+            showToast(l10n.t("Đã hủy thay đổi sysctl trực tiếp.", "Cancelled live sysctl change."), isError: false)
+        } catch {
+            liveControls = SystemAccess.readLiveKernelControls()
+            showToast(error.localizedDescription, isError: true)
         }
     }
 
@@ -338,6 +391,7 @@ final class AppViewModel {
         binaries = bins
         backups = bks
         shaderCacheBytes = cacheSize
+        liveControls = SystemAccess.readLiveKernelControls()
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         refreshDisplays()
     }

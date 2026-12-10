@@ -47,6 +47,10 @@ struct PerformanceView: View {
             VStack(alignment: .leading, spacing: 18) {
                 searchAndCacheRow
 
+                if viewModel.performanceSearchText.isEmpty {
+                    liveKernelTogglesCard
+                }
+
                 if !vramSettings.isEmpty {
                     ProGroupCard(title: l.t("VRAM, Nén màu & Bộ nhớ Shared", "VRAM, Compression & Shared Memory"), icon: "memorychip") {
                         settingsList(vramSettings)
@@ -169,6 +173,85 @@ struct PerformanceView: View {
                 }
             }
         }
+    }
+
+    private var liveKernelTogglesCard: some View {
+        let lc = viewModel.liveControls
+        let hasAny = lc.tgpEnable != nil || lc.flipInterval != nil || lc.iopAsync != nil || lc.surfaceGpuOn != nil
+        return Group {
+            if hasAny {
+                ProGroupCard(title: l.t("Điều khiển Kernel trực tiếp (Áp dụng ngay · Không reboot)", "Live Kernel Controls (Instant · No Reboot)"), icon: "bolt.horizontal") {
+                    VStack(spacing: 0) {
+                        if let tgp = lc.tgpEnable {
+                            liveSysctlRow(
+                                title: l.t("TGP Boost động Laptop (debug.nvrm_tgp_enable)", "Live Laptop TGP Boost (debug.nvrm_tgp_enable)"),
+                                subtitle: l.t("Bật = tăng trần công suất tối đa khi cắm sạc; Tắt = hạ về công suất nền VBIOS mát máy ngay lập tức.", "On = full AC TGP boost; Off = immediate cool VBIOS base power limit."),
+                                isOn: tgp != 0,
+                                sysctlName: "debug.nvrm_tgp_enable"
+                            )
+                            Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                        }
+                        if let flip = lc.flipInterval {
+                            liveSysctlRow(
+                                title: l.t("Zero-Copy Flip VSync (debug.nvrmfb_flip_interval)", "Zero-Copy Flip VSync (debug.nvrmfb_flip_interval)"),
+                                subtitle: l.t("Bật (1) = đồng bộ VSync mượt desktop; Tắt (0) = lật khung hình tức thì giảm độ trễ.", "On (1) = VSync-paced desktop; Off (0) = immediate low-latency flip."),
+                                isOn: flip != 0,
+                                sysctlName: "debug.nvrmfb_flip_interval"
+                            )
+                            Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                        }
+                        if let asyncFlip = lc.iopAsync {
+                            liveSysctlRow(
+                                title: l.t("Async Compositor Present (debug.nvaccel_iop_async)", "Async Compositor Present (debug.nvaccel_iop_async)"),
+                                subtitle: l.t("Bật (1) = WindowServer đẩy khung hình bất đồng bộ mượt hơn; Tắt (0) = đồng bộ cũ.", "On (1) = asynchronous Apple-style swap; Off (0) = legacy synchronous flip."),
+                                isOn: asyncFlip != 0,
+                                sysctlName: "debug.nvaccel_iop_async"
+                            )
+                            if lc.surfaceGpuOn != nil {
+                                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                            }
+                        }
+                        if let sg = lc.surfaceGpuOn {
+                            liveSysctlRow(
+                                title: l.t("Surface GPU Tracking (debug.nvaccel_surface_gpu_on)", "Surface GPU Tracking (debug.nvaccel_surface_gpu_on)"),
+                                subtitle: l.t("Bật (1) = đồng bộ IOSurface bằng dấu GPU giảm khựng kéo/thu nhỏ cửa sổ.", "On (1) = GPU-tracked IOSurface completion for smoother window compositing."),
+                                isOn: sg != 0,
+                                sysctlName: "debug.nvaccel_surface_gpu_on"
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func liveSysctlRow(title: String, subtitle: String, isOn: Bool, sysctlName: String) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(NVTheme.textPrimary)
+                    StatusPill(text: l.t("Áp dụng ngay", "Instant"), tone: .positive)
+                }
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NVTheme.textSecondary)
+            }
+            Spacer(minLength: 16)
+            Toggle("", isOn: Binding(
+                get: { isOn },
+                set: { next in
+                    Task { await viewModel.toggleLiveSysctl(name: sysctlName, enabled: next) }
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .tint(NVTheme.accent)
+            .disabled(viewModel.isApplying)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 
     private func settingsList(_ items: [SettingDescriptor]) -> some View {
