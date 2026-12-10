@@ -1,0 +1,409 @@
+import CryptoKit
+import Darwin
+import Foundation
+import Metal
+
+public struct DriverBinaryInfo: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let path: String
+    public let exists: Bool
+    public let sizeBytes: Int64
+    public let sha256Short: String
+    public let modifiedAt: Date?
+}
+
+public enum SystemCommandError: Error, LocalizedError, Sendable {
+    case cancelledByUser
+    case executionFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .cancelledByUser:
+            return "Administrator authorization was cancelled."
+        case let .executionFailed(message):
+            return message
+        }
+    }
+}
+
+public enum SystemAccess {
+    public static let smiCandidatePaths = [
+        "/usr/local/bin/nvmtl-smi",
+        "/Library/GPUBundles/nvmtl/bin/nvmtl-smi",
+        "/opt/homebrew/bin/nvmtl-smi"
+    ]
+
+    public static let backupRoot = "/Library/GPUBundles/nvmtl/backups"
+
+    public static func locateSmiBinary() -> String? {
+        let fm = FileManager.default
+        for path in smiCandidatePaths where fm.isExecutableFile(atPath: path) {
+            return path
+        }
+        return nil
+    }
+
+    // MARK: - Fast Native Sysctl Reads
+
+    private static func readSysctlUInt64(_ name: String) -> UInt64? {
+        var val: UInt64 = 0
+        var size = MemoryLayout<UInt64>.size
+        if sysctlbyname(name, &val, &size, nil, 0) == 0 {
+            if size == MemoryLayout<UInt32>.size {
+                var v32: UInt32 = 0
+                var s32 = MemoryLayout<UInt32>.size
+                if sysctlbyname(name, &v32, &s32, nil, 0) == 0 {
+                    return UInt64(v32)
+                }
+            }
+            return val
+        }
+        return nil
+    }
+
+    private static func readSysctlInt32(_ name: String) -> Int32? {
+        var val: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        return sysctlbyname(name, &val, &size, nil, 0) == 0 ? val : nil
+    }
+
+    public static func readKernelTelemetry() -> KernelTelemetry {
+        var t = KernelTelemetry()
+        t.wiredPages = readSysctlUInt64("debug.nvrm_sys_wired_pages") ?? 0
+        t.peakWiredPages = readSysctlUInt64("debug.nvrm_sys_peak_pages") ?? 0
+        t.capWiredPages = readSysctlUInt64("debug.nvrm_sys_cap_pages") ?? 0
+        t.refusedWiredAllocs = readSysctlUInt64("debug.nvrm_sys_refused") ?? 0
+        t.surfaceGpuTimeouts = readSysctlUInt64("debug.nvaccel_surface_gpu_timeouts") ?? 0
+        t.surfaceGpuWaits = readSysctlUInt64("debug.nvaccel_surface_gpu_waits") ?? 0
+        t.surfaceGpuWaitMaxUs = readSysctlUInt64("debug.nvaccel_surface_gpu_wait_max_us") ?? 0
+        t.vramMappedBytes = readSysctlUInt64("debug.nvrmfb_vram_mapped_bytes") ?? 0
+        t.vramBudgetBytes = readSysctlUInt64("debug.nvrmfb_vram_budget_bytes") ?? 0
+        t.vramDisplayBytes = readSysctlUInt64("debug.nvrmfb_vram_display_bytes") ?? 0
+        t.flipCount = readSysctlUInt64("debug.nvrmfb_flip_n") ?? 0
+        t.flipUsSum = readSysctlUInt64("debug.nvrmfb_flip_us_sum") ?? 0
+        t.flipUsMax = readSysctlUInt64("debug.nvrmfb_flip_us_max") ?? 0
+
+        if let tgpState = readSysctlInt32("debug.nvrm_tgp_state") {
+            t.tgpPresent = true
+            t.tgpStateOn = tgpState > 0
+            t.tgpEnabled = (readSysctlInt32("debug.nvrm_tgp_enable") ?? 0) > 0
+            t.tgpOnAC = (readSysctlInt32("debug.nvrm_tgp_ac") ?? 0) > 0
+        }
+
+        var swap = xsw_usage()
+        var swapSize = MemoryLayout<xsw_usage>.size
+        if sysctlbyname("vm.swapusage", &swap, &swapSize, nil, 0) == 0 {
+            t.swapUsedMB = Double(swap.xsu_used) / (1024.0 * 1024.0)
+            t.swapTotalMB = Double(swap.xsu_total) / (1024.0 * 1024.0)
+        }
+        return t
+    }
+
+    // MARK: - GPU Metal Hardware Discovery
+
+    public static func readGpuHardwareInfo() -> GpuHardwareInfo {
+        var info = GpuHardwareInfo()
+        let devices = MTLCopyAllDevices()
+        let chosen = devices.first(where: { $0.name.localizedCaseInsensitiveContains("nvidia") || $0.name.localizedCaseInsensitiveContains("rtx") || $0.name.localizedCaseInsensitiveContains("gtx") })
+            ?? devices.first(where: { !$0.isLowPower })
+            ?? MTLCreateSystemDefaultDevice()
+
+        if let dev = chosen {
+            info.name = dev.name
+            info.architecture = GpuArchitecture.detect(from: dev.name)
+            info.recommendedVramMB = Int(dev.recommendedMaxWorkingSetSize / (1024 * 1024))
+            info.hasUnifiedMemory = dev.hasUnifiedMemory
+            info.metalDetected = true
+        }
+        return info
+    }
+
+    // MARK: - Process Runner (Async / Non-Blocking)
+
+    public static func runProcess(
+        executable: String,
+        arguments: [String],
+        timeoutSeconds: Double = 5.0
+    ) async -> (exitCode: Int32, stdout: String, stderr: String) {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: executable)
+                proc.arguments = arguments
+
+                let outPipe = Pipe()
+                let errPipe = Pipe()
+                proc.standardOutput = outPipe
+                proc.standardError = errPipe
+
+                do {
+                    try proc.run()
+                } catch {
+                    continuation.resume(returning: (-1, "", error.localizedDescription))
+                    return
+                }
+
+                let deadline = DispatchTime.now() + timeoutSeconds
+                let done = DispatchSemaphore(value: 0)
+                proc.terminationHandler = { _ in done.signal() }
+
+                if done.wait(timeout: deadline) == .timedOut {
+                    proc.terminate()
+                    continuation.resume(returning: (-2, "", "Timed out after \(Int(timeoutSeconds))s"))
+                    return
+                }
+
+                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                let outStr = String(data: outData, encoding: .utf8) ?? ""
+                let errStr = String(data: errData, encoding: .utf8) ?? ""
+                continuation.resume(returning: (proc.terminationStatus, outStr, errStr))
+            }
+        }
+    }
+
+    public static func pollSmi(gpuIndex: Int = 0) async -> SmiSnapshot {
+        guard let smi = locateSmiBinary() else { return SmiSnapshot() }
+        let res = await runProcess(executable: smi, arguments: ["\(gpuIndex)"], timeoutSeconds: 4.5)
+        guard res.exitCode == 0 else { return SmiSnapshot() }
+        return TelemetryParsers.parseSmiOutput(res.stdout)
+    }
+
+    public static func readBootArgs() async -> String {
+        let res = await runProcess(executable: "/usr/sbin/nvram", arguments: ["boot-args"], timeoutSeconds: 3.0)
+        guard res.exitCode == 0, let tab = res.stdout.firstIndex(of: "\t") else { return "" }
+        return String(res.stdout[res.stdout.index(after: tab)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public static func readConfText() -> String {
+        (try? String(contentsOfFile: DriverCatalog.confPath, encoding: .utf8)) ?? ""
+    }
+
+    public static func readLoadedKexts() async -> [LoadedKextInfo] {
+        let res = await runProcess(executable: "/usr/bin/kmutil", arguments: ["showloaded", "--list-only"], timeoutSeconds: 4.0)
+        if res.exitCode == 0 {
+            let parsed = TelemetryParsers.parseKmutilNullmoth(res.stdout)
+            if !parsed.isEmpty { return parsed }
+        }
+        let fallback = await runProcess(executable: "/usr/sbin/kextstat", arguments: ["-l"], timeoutSeconds: 4.0)
+        return TelemetryParsers.parseKmutilNullmoth(fallback.stdout)
+    }
+
+    public static func readDriverBinaries() -> [DriverBinaryInfo] {
+        let targets: [(String, String)] = [
+            ("NVMTLDriver (Metal)", "/Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/NVMTLDriver"),
+            ("libvulkan_nouveau (NVK)", "/Library/GPUBundles/nvmtl/libvulkan_nouveau.dylib"),
+            ("libnvk_renderer (Zink)", "/Library/GPUBundles/nvmtl/zink/libnvk_renderer.dylib"),
+            ("libnvmtl_translate", "/Library/GPUBundles/nvmtl/libnvmtl_translate.dylib"),
+            ("NVRM.kext", "/Library/Extensions/NVRM.kext/Contents/MacOS/NVRM"),
+            ("nvmtl-smi", locateSmiBinary() ?? "/usr/local/bin/nvmtl-smi")
+        ]
+        let fm = FileManager.default
+        return targets.map { name, path in
+            guard fm.fileExists(atPath: path),
+                  let attrs = try? fm.attributesOfItem(atPath: path) else {
+                return DriverBinaryInfo(id: path, name: name, path: path, exists: false, sizeBytes: 0, sha256Short: "—", modifiedAt: nil)
+            }
+            let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+            let mtime = attrs[.modificationDate] as? Date
+            let digestStr: String
+            if let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
+                let hash = SHA256.hash(data: data)
+                digestStr = hash.prefix(6).map { String(format: "%02x", $0) }.joined()
+            } else {
+                digestStr = "unreadable"
+            }
+            return DriverBinaryInfo(id: path, name: name, path: path, exists: true, sizeBytes: size, sha256Short: digestStr, modifiedAt: mtime)
+        }
+    }
+
+    public static func shaderCacheDirectories() -> [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return [
+            "/Library/GPUBundles/nvmtl/spvcache",
+            "/Library/GPUBundles/nvmtl/aircache",
+            "\(home)/Library/Caches/nvmtl",
+            "\(home)/Library/Caches/com.nullmoth.nvmtl"
+        ]
+    }
+
+    public static func computeShaderCacheBytes() -> Int64 {
+        let fm = FileManager.default
+        var total: Int64 = 0
+        for dir in shaderCacheDirectories() {
+            guard fm.fileExists(atPath: dir),
+                  let en = fm.enumerator(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else {
+                continue
+            }
+            for case let fileURL as URL in en {
+                if let vals = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                   vals.isRegularFile == true {
+                    total += Int64(vals.fileSize ?? 0)
+                }
+            }
+        }
+        return total
+    }
+
+    public static func listBackups() -> [BackupEntry] {
+        let fm = FileManager.default
+        guard let items = try? fm.contentsOfDirectory(atPath: backupRoot) else { return [] }
+        var entries: [BackupEntry] = []
+        for item in items where !item.hasPrefix(".") && item != "NVRM-latest" {
+            let full = "\(backupRoot)/\(item)"
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: full, isDirectory: &isDir), isDir.boolValue else { continue }
+            let attrs = try? fm.attributesOfItem(atPath: full)
+            let mtime = attrs?[.modificationDate] as? Date
+            let rollbackPath = "\(full)/rollback.sh"
+            let hasRollback = fm.fileExists(atPath: rollbackPath)
+            entries.append(BackupEntry(name: item, path: full, rollbackScriptPath: hasRollback ? rollbackPath : nil, modifiedAt: mtime))
+        }
+        return entries.sorted { ($0.modifiedAt ?? .distantPast) > ($1.modifiedAt ?? .distantPast) }
+    }
+
+    // MARK: - Privileged Actions (macOS Admin Prompt)
+
+    private static func shellSingleQuote(_ str: String) -> String {
+        "'" + str.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    private static func runPrivilegedShell(_ script: String) async throws {
+        let escapedForAppleScript = script
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        let appleScript = "do shell script \"\(escapedForAppleScript)\" with administrator privileges"
+        let res = await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", appleScript], timeoutSeconds: 120.0)
+        if res.exitCode != 0 {
+            let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            if msg.contains("-128") || msg.localizedCaseInsensitiveContains("User canceled") {
+                throw SystemCommandError.cancelledByUser
+            }
+            throw SystemCommandError.executionFailed(msg.isEmpty ? "Command failed with code \(res.exitCode)" : msg)
+        }
+    }
+
+    public static func applyPlan(_ plan: ApplyPlan) async throws {
+        guard !plan.isEmpty else { return }
+        var cmds: [String] = []
+        let tsFormatter = DateFormatter()
+        tsFormatter.dateFormat = "yyyyMMdd-HHmmss"
+        let backupDir = "\(backupRoot)/nvcontrol-\(tsFormatter.string(from: Date()))"
+
+        cmds.append("mkdir -p \(shellSingleQuote(backupDir))")
+
+        var tempConfPath: String?
+        if let confText = plan.newConfText {
+            let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("nvcontrol-\(UUID().uuidString).conf")
+            try confText.write(to: tmpURL, atomically: true, encoding: .utf8)
+            tempConfPath = tmpURL.path
+            let confDst = DriverCatalog.confPath
+            cmds.append("if [ -f \(shellSingleQuote(confDst)) ]; then cp -p \(shellSingleQuote(confDst)) \(shellSingleQuote("\(backupDir)/nvrm610.conf")); fi")
+            cmds.append("install -o root -g wheel -m 644 \(shellSingleQuote(tmpURL.path)) \(shellSingleQuote(confDst))")
+        }
+
+        if let bootArgs = plan.newBootArgs {
+            cmds.append("/usr/sbin/nvram boot-args > \(shellSingleQuote("\(backupDir)/boot-args.txt")) 2>/dev/null || true")
+            cmds.append("/usr/sbin/nvram \(shellSingleQuote("boot-args=\(bootArgs)"))")
+        }
+
+        defer {
+            if let tempConfPath {
+                try? FileManager.default.removeItem(atPath: tempConfPath)
+            }
+        }
+
+        try await runPrivilegedShell(cmds.joined(separator: " && "))
+    }
+
+    public static func clearShaderCaches() async throws {
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.path
+        for userDir in ["\(home)/Library/Caches/nvmtl", "\(home)/Library/Caches/com.nullmoth.nvmtl"] {
+            if fm.fileExists(atPath: userDir) {
+                try? fm.removeItem(atPath: userDir)
+            }
+        }
+        let sysDirs = ["/Library/GPUBundles/nvmtl/spvcache", "/Library/GPUBundles/nvmtl/aircache"]
+        var cmds: [String] = []
+        for dir in sysDirs where fm.fileExists(atPath: dir) {
+            cmds.append("find \(shellSingleQuote(dir)) -mindepth 1 -maxdepth 2 -delete")
+        }
+        if !cmds.isEmpty {
+            try await runPrivilegedShell(cmds.joined(separator: " && "))
+        }
+    }
+
+    public static func runRollbackScript(at path: String) async throws {
+        guard path.hasPrefix("\(backupRoot)/"), path.hasSuffix("/rollback.sh") else {
+            throw SystemCommandError.executionFailed("Refused rollback script outside \(backupRoot)")
+        }
+        try await runPrivilegedShell("/bin/bash \(shellSingleQuote(path))")
+    }
+
+    public static func buildSanitizedDiagnosticsReport(
+        gpu: GpuHardwareInfo,
+        smi: SmiSnapshot,
+        kernel: KernelTelemetry,
+        kexts: [LoadedKextInfo],
+        binaries: [DriverBinaryInfo],
+        confText: String,
+        bootArgs: String
+    ) -> String {
+        let osVer = ProcessInfo.processInfo.operatingSystemVersionString
+        let hostRAMGiB = Double(ProcessInfo.processInfo.physicalMemory) / (1024.0 * 1024.0 * 1024.0)
+        var lines: [String] = [
+            "=== NVControl Sanitized Diagnostics Report ===",
+            "Generated: \(ISO8601DateFormatter().string(from: Date()))",
+            "macOS: \(osVer)",
+            String(format: "Host RAM: %.1f GiB", hostRAMGiB),
+            "GPU: \(gpu.name) [\(gpu.architecture.rawValue)]",
+            "Metal Working Set: \(gpu.recommendedVramMB) MB (detected=\(gpu.metalDetected))",
+            ""
+        ]
+
+        lines.append("--- Live Telemetry (nvmtl-smi) ---")
+        if smi.available {
+            lines.append("Temp: \(smi.temperatureC.map { String(format: "%.1f C", $0) } ?? "n/a")")
+            lines.append("Power: \(smi.powerW.map { String(format: "%.1f W", $0) } ?? "n/a") / Enforced: \(smi.powerLimitEnforcedW.map { String(format: "%.1f W", $0) } ?? "n/a")")
+            lines.append("Clocks: Graphics \(smi.graphicsClockMHz.map(String.init) ?? "n/a") MHz, Memory \(smi.memoryClockMHz.map(String.init) ?? "n/a") MHz, P-State \(smi.pstate ?? "n/a")")
+            lines.append("Util: GPU \(smi.gpuUtilPct.map { "\($0)%" } ?? "n/a"), Mem \(smi.memoryUtilPct.map { "\($0)%" } ?? "n/a"), NVENC \(smi.nvencUtilPct.map { "\($0)%" } ?? "n/a"), NVDEC \(smi.nvdecUtilPct.map { "\($0)%" } ?? "n/a")")
+        } else {
+            lines.append("nvmtl-smi unavailable or driver not attached")
+        }
+        lines.append("")
+
+        lines.append("--- Kernel Health (sysctl) ---")
+        lines.append(String(format: "NVRM Wired RAM: %.1f MiB (peak %.1f MiB / cap %.1f MiB, refused %llu)",
+                            kernel.wiredMiB, kernel.peakWiredMiB, kernel.capWiredMiB, kernel.refusedWiredAllocs))
+        lines.append(String(format: "NVRMFB VRAM Mapped: %.1f MiB / Budget %.1f MiB",
+                            kernel.vramMappedMiB, kernel.vramBudgetMiB))
+        lines.append("NVAccel Surface GPU: waits=\(kernel.surfaceGpuWaits) timeouts=\(kernel.surfaceGpuTimeouts) max_us=\(kernel.surfaceGpuWaitMaxUs)")
+        lines.append(String(format: "Display Flips: count=%llu avg=%.0f us max=%llu us", kernel.flipCount, kernel.avgFlipUs, kernel.flipUsMax))
+        lines.append(String(format: "macOS Swap: %.1f MiB used / %.1f MiB total", kernel.swapUsedMB, kernel.swapTotalMB))
+        lines.append("")
+
+        lines.append("--- Loaded Nullmoth Kexts ---")
+        for k in kexts {
+            lines.append("  \(k.bundleId) (\(k.version)) \(k.uuid)")
+        }
+        lines.append("")
+
+        lines.append("--- Driver Binaries ---")
+        for b in binaries {
+            lines.append("  \(b.name): exists=\(b.exists) size=\(b.sizeBytes) sha256=\(b.sha256Short)")
+        }
+        lines.append("")
+
+        lines.append("--- boot-args ---")
+        lines.append(bootArgs.isEmpty ? "(empty)" : bootArgs)
+        lines.append("")
+
+        lines.append("--- nvrm610.conf ---")
+        lines.append(confText.isEmpty ? "(missing)" : confText)
+
+        let raw = lines.joined(separator: "\n") + "\n"
+        return TelemetryParsers.sanitizeDiagnostics(raw, username: NSUserName())
+    }
+}

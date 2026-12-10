@@ -1,0 +1,173 @@
+import XCTest
+@testable import NVControlCore
+
+final class NVControlCoreTests: XCTestCase {
+    func testConfUserBlockPreservesOutsideLinesAndUpdatesAtomically() throws {
+        let initial = """
+        NVMTL_VRAM_HEADROOM_MB=768
+        NVMTL_NVENCVT=1
+
+        # --- my settings, kept on update ---
+        NVMTL_COLOR_COMPRESSION=1
+        NVMTL_PIPELINE_THREADS=8
+        # --- end my settings ---
+        """
+
+        let updated = ConfigEngine.confSetUserBlock(in: initial, key: "NVMTL_HAZARD", value: "apps")
+        XCTAssertTrue(updated.contains("NVMTL_VRAM_HEADROOM_MB=768"))
+        XCTAssertEqual(ConfigEngine.confGetUserBlock(from: updated, key: "NVMTL_COLOR_COMPRESSION"), "1")
+        XCTAssertEqual(ConfigEngine.confGetUserBlock(from: updated, key: "NVMTL_HAZARD"), "apps")
+
+        let removed = ConfigEngine.confSetUserBlock(in: updated, key: "NVMTL_HAZARD", value: nil)
+        XCTAssertNil(ConfigEngine.confGetUserBlock(from: removed, key: "NVMTL_HAZARD"))
+        XCTAssertEqual(ConfigEngine.confGetUserBlock(from: removed, key: "NVMTL_COLOR_COMPRESSION"), "1")
+    }
+
+    func testConfUserBlockCreatedAndRemovedCleanlyWhenEmpty() {
+        let initial = "NVMTL_VRAM_HEADROOM_MB=768\n"
+        let withOne = ConfigEngine.confSetUserBlock(in: initial, key: "NVMTL_COLOR_COMPRESSION", value: "1")
+        XCTAssertTrue(withOne.contains(DriverCatalog.blockStart))
+        XCTAssertTrue(withOne.contains("NVMTL_COLOR_COMPRESSION=1"))
+
+        let cleared = ConfigEngine.confSetUserBlock(in: withOne, key: "NVMTL_COLOR_COMPRESSION", value: nil)
+        XCTAssertFalse(cleared.contains(DriverCatalog.blockStart))
+        XCTAssertTrue(cleared.contains("NVMTL_VRAM_HEADROOM_MB=768"))
+    }
+
+    func testBootArgsPreservesAllUnrelatedHackintoshArgs() {
+        let line = "keepsyms=1 alcid=11 -lilubetaall nvfb=1 nvfbhidpi=1 nvrmtgp=1"
+        let added = ConfigEngine.bootArgSet(in: line, key: "nvfbhdr", value: "1")
+        XCTAssertEqual(added, "keepsyms=1 alcid=11 -lilubetaall nvfb=1 nvfbhidpi=1 nvrmtgp=1 nvfbhdr=1")
+
+        let replaced = ConfigEngine.bootArgSet(in: added, key: "nvfbhidpi", value: "0")
+        XCTAssertEqual(ConfigEngine.bootArgGet(from: replaced, key: "nvfbhidpi"), "0")
+        XCTAssertEqual(ConfigEngine.bootArgGet(from: replaced, key: "alcid"), "11")
+        XCTAssertTrue(replaced.contains("-lilubetaall"))
+
+        let removed = ConfigEngine.bootArgSet(in: replaced, key: "nvfbhdr", value: nil)
+        XCTAssertNil(ConfigEngine.bootArgGet(from: removed, key: "nvfbhdr"))
+        XCTAssertTrue(removed.contains("nvrmtgp=1"))
+    }
+
+    func testValidationRejectsInjectionAndOutOfRangeValues() {
+        let fpsDesc = DriverCatalog.byId["fps-limit"]!
+        XCTAssertEqual(try ConfigEngine.normalize(fpsDesc, rawValue: "Minecraft=144,*=0"), "Minecraft=144,*=0")
+        XCTAssertEqual(try ConfigEngine.normalize(fpsDesc, rawValue: "60"), "60")
+        XCTAssertNil(try ConfigEngine.normalize(fpsDesc, rawValue: "default"))
+        XCTAssertThrowsError(try ConfigEngine.normalize(fpsDesc, rawValue: "Game=60;rm -rf /"))
+        XCTAssertThrowsError(try ConfigEngine.normalize(fpsDesc, rawValue: "5"))
+        XCTAssertThrowsError(try ConfigEngine.normalize(fpsDesc, rawValue: "1001"))
+
+        let vibDesc = DriverCatalog.byId["vibrance"]!
+        XCTAssertEqual(try ConfigEngine.normalize(vibDesc, rawValue: "150"), "150")
+        XCTAssertThrowsError(try ConfigEngine.normalize(vibDesc, rawValue: "250"))
+        XCTAssertThrowsError(try ConfigEngine.normalize(vibDesc, rawValue: "-5"))
+
+        let localMapDesc = DriverCatalog.byId["local-map-sysmem"]!
+        XCTAssertEqual(try ConfigEngine.normalize(localMapDesc, rawValue: "apps"), "apps")
+        XCTAssertEqual(try ConfigEngine.normalize(localMapDesc, rawValue: "0"), "0")
+        XCTAssertThrowsError(try ConfigEngine.normalize(localMapDesc, rawValue: "apps;id"))
+    }
+
+    func testFpsRulesRoundTrip() {
+        let encoded = ConfigEngine.encodeFpsRules(
+            globalLimit: 0,
+            appRules: [FpsRule(appName: "Minecraft", limit: 144), FpsRule(appName: "Blender", limit: 60)]
+        )
+        XCTAssertEqual(encoded, "Minecraft=144,Blender=60,*=0")
+        let parsed = ConfigEngine.parseFpsRules(encoded)
+        XCTAssertEqual(parsed.globalLimit, 0)
+        XCTAssertEqual(parsed.appRules.count, 2)
+        XCTAssertEqual(parsed.appRules[0].appName, "Minecraft")
+        XCTAssertEqual(parsed.appRules[0].limit, 144)
+    }
+
+    func testBuildPlanSeparatesConfAndBootArgsAndTracksEffects() throws {
+        let conf = """
+        NVMTL_NVENCVT=1
+
+        # --- my settings, kept on update ---
+        NVMTL_COLOR_COMPRESSION=1
+        # --- end my settings ---
+        """
+        let bootArgs = "alcid=11 nvfb=1"
+
+        let plan = try ConfigEngine.buildPlan(
+            desiredValues: [
+                "color-compression": "1",
+                "hazard": "apps",
+                "hdr": "1"
+            ],
+            currentConfText: conf,
+            currentBootArgs: bootArgs
+        )
+
+        XCTAssertEqual(plan.changes.count, 2)
+        XCTAssertTrue(plan.needsReboot)
+        XCTAssertNotNil(plan.newConfText)
+        XCTAssertNotNil(plan.newBootArgs)
+        XCTAssertEqual(ConfigEngine.confGetUserBlock(from: plan.newConfText!, key: "NVMTL_HAZARD"), "apps")
+        XCTAssertEqual(ConfigEngine.bootArgGet(from: plan.newBootArgs!, key: "nvfbhdr"), "1")
+    }
+
+    func testSmiParserAndThrottleDecoder() {
+        let sample = """
+        temperature_c 54.5
+        power_w 42.125
+        power_limit_w requested 105.0 enforced 105.0
+        clock_mhz_graphics 2355 target 2400
+        clock_mhz_memory 8001 target 8001
+        clock_mhz_video 1950 target 1950
+        clock_mhz_sm 2355 target 2400
+        pstate P0
+        util_gpu_pct 87
+        util_memory_pct 42
+        util_nvenc_pct 12
+        util_nvdec_pct 0
+        throttle_reasons 0x5
+        fan_rpm 3200
+        tgp_mode on (follow power source yes, power source mains)
+        """
+        let snap = TelemetryParsers.parseSmiOutput(sample)
+        XCTAssertTrue(snap.available)
+        XCTAssertEqual(snap.temperatureC, 54.5)
+        XCTAssertEqual(snap.powerW, 42.125)
+        XCTAssertEqual(snap.powerLimitEnforcedW, 105.0)
+        XCTAssertEqual(snap.graphicsClockMHz, 2355)
+        XCTAssertEqual(snap.memoryClockMHz, 8001)
+        XCTAssertEqual(snap.pstate, "P0")
+        XCTAssertEqual(snap.gpuUtilPct, 87)
+        XCTAssertEqual(snap.nvencUtilPct, 12)
+        XCTAssertEqual(snap.fanRPM, 3200)
+        XCTAssertEqual(snap.decodedThrottleReasons.map(\.label), ["GPU Idle", "SW Power Cap"])
+    }
+
+    func testKmutilParserAndDiagnosticsSanitizer() {
+        let kmutilSample = """
+          145    0 0xffffff7f9829d000 0x35c0d    0x35c0d    com.nullmoth.NVRMFB (3.2) 3BEA59E2-1A5D-3AEA-A9EE-D7B8EBB8B5F7 <136 19 7 6 3 1>
+          161    0 0xffffff7f97326000 0xe232cc   0xe232cc   com.nullmoth.NVRM (0.1) 26F11754-37FC-3188-80F2-C53D74DD9C09 <19 17 9 7 6 3 1>
+        """
+        let kexts = TelemetryParsers.parseKmutilNullmoth(kmutilSample)
+        XCTAssertEqual(kexts.count, 2)
+        XCTAssertEqual(kexts[0].bundleId, "com.nullmoth.NVRM")
+        XCTAssertEqual(kexts[0].uuid, "26F11754-37FC-3188-80F2-C53D74DD9C09")
+
+        let dirty = "Path /Users/alice/Downloads host 192.168.3.5 user alice"
+        let clean = TelemetryParsers.sanitizeDiagnostics(dirty, username: "alice")
+        XCTAssertFalse(clean.contains("alice"))
+        XCTAssertFalse(clean.contains("192.168.3.5"))
+        XCTAssertTrue(clean.contains("/Users/<user>/Downloads"))
+        XCTAssertTrue(clean.contains("<local-ip>"))
+    }
+
+    func testGpuArchitectureDetection() {
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA GeForce RTX 4050 Laptop GPU"), .ada)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA GeForce RTX 5060"), .blackwell)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA GeForce RTX 3080"), .ampere)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA GeForce RTX 2060"), .turing)
+        XCTAssertTrue(GpuArchitecture.ada.supportsGDQ)
+        XCTAssertTrue(GpuArchitecture.ampere.supportsGDQ)
+        XCTAssertTrue(GpuArchitecture.blackwell.supportsGDQ)
+        XCTAssertFalse(GpuArchitecture.turing.supportsGDQ)
+    }
+}
