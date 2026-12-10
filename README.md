@@ -29,11 +29,12 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 - Zero-overhead native `sysctl` monitoring for **NVRM Wired RAM** (`debug.nvrm_sys_wired_pages` / peak / cap / refused), **NVRMFB Mapped VRAM**, compositor display flip latency, Surface GPU timeouts, Notebook TGP Boost state, and macOS Swap.
 - Adaptive background polling (`0.0%` idle CPU; pauses completely when hidden in *Icon Only* mode), 4 Menu Bar readout modes, **Launch at Login** (`SMAppService`), and built-in **GitHub Release Auto-Check Updates**.
 
-### Built-in Live RTX Benchmarks (DLSS 4 & Metal BVH Ray Tracing)
-- One-click **Test DLSS 4** and **Test Ray Tracing** buttons right inside NVControl (runs in an isolated `--demo-only` child process so closing the demo window returns 100% of NGX DLSS + BVH + VRAM + threads back to macOS immediately), with an instant **Scene Switcher**:
-  - **Neo-Kyoto Rain RTX *(Upgraded in v1.3.1)*:** Photorealistic wet-night Cyberpunk boulevard powered by real Metal BVH Acceleration Structures (`740,000+` instanced triangles) — featuring a real **242k-triangle Ferrari 458 Italia** hero supercar + **3 live-traffic 165k-triangle Khronos Concept Hypercars** with clearcoat metallic paint, chrome alloy rims, crimson/yellow brake calipers, tinted glass, LED headlights & circular taillights, mirror-wet asphalt puddles with delicate multi-octave ripples, backlit fine night drizzle strictly within volumetric streetlamp & headlight beams, 14 multi-story skyscrapers with parallax-lit windows, 16 glowing neon signs, overhead skybridge with animated holographic billboard & gliding 3-car cyber-monorail, and **3-pass separable quarter-res HDR Bloom**.
-  - **Port Atrium RTX:** Veined Nero Marquina marble sanctuary (`94,000+` BVH tris) centered on a real **91k-triangle liquid-chrome Stanford Dragon**, 6 fluted columns, brushed-gold/titanium astrolabe rings, and **2 Snell-refractive optical crystal glass orbs**.
-- Live **Split-Screen (`DLSS 4 | Raw 360p`)**, **RT + DLSS 4 (`640×360 → 1440×810`)**, **Native `1440×810` RT**, and **Raw `360p`** modes, toggleable RT reflections & shadows, interactive orbit camera, frame-time sparkline HUD, and deterministic **15-second Benchmark Score Card** (Score, Avg FPS, 1% Low, Peak MRays/s).
+### Built-in **Speedway Garage RTX** Benchmark Suite (3DMark-Class · DLSS 4 + Metal BVH Ray Tracing)
+- One-click **Test DLSS 4** and **Test Ray Tracing** buttons right inside NVControl (runs in an isolated `--demo-only` child process so closing the benchmark window returns 100% of NGX DLSS + BVH + PBR textures + VRAM + GPU threads back to macOS immediately).
+- **Speedway Garage RTX *(New in v1.4.0)*:** Industrial cyber-racing showroom built on **514,000+ real Metal BVH triangles** with **Cook-Torrance GGX PBR BRDF**, dual-layer clearcoat, roughness-guided glossy RT reflections, and **2-ray Soft Area Shadows + RTAO contact shadows**:
+  - Real **242k-triangle Ferrari 458 Italia** on an illuminated hydraulic turntable + **165k-triangle Khronos Concept Hypercar** + **15k-triangle Khronos DamagedHelmet with real 1024×1024 Albedo/MetallicRoughness/Emissive PBR textures** + **91k-triangle liquid-chrome Stanford Dragon**, lit by a moving overhead gantry spotlight and golden-hour skylight shafts.
+  - **4 Choreographed Cinema Camera Cuts** (20s Graphics Benchmark) with automatic DLSS history reset on cuts + **3-pass separable quarter-res HDR Bloom**.
+  - **3DMark-Style Pro Result Dashboard & 20-Loop Stress Test:** Synchronized real-time monitoring graphs (**FPS, GPU Temperature °C, Graphics Clock MHz, Power Draw W**), Graphics Score, 1% Low / 0.1% Low, Peak MRays/s, **DLSS vs Native Speedup Ratio**, **20-Loop Thermal Stability Verdict (`PASSED ≥ 97.0%`)**, and `.json` result export.
 
 ### Instant No-Reboot Controls
 - **Live Display Resolution, HiDPI & Refresh Rate Switcher** (CoreGraphics `CGConfigureDisplayWithDisplayMode` — zero reboot).
@@ -52,11 +53,11 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 
 ## Quick Install (Prebuilt Release)
 
-1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.3.1-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
+1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.4.0-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
 2. **Terminal one-liner:**
 
 ```bash
-curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.3.1-macos-x86_64.zip" -o /tmp/NVControl.zip \
+curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.4.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
   && rm -rf /Applications/NVControl.app \
   && ditto -xk /tmp/NVControl.zip /Applications/ \
   && rm -f /tmp/NVControl.zip \
@@ -85,7 +86,7 @@ Turing (RTX 20 / GTX 16), Ampere (RTX 30), Ada Lovelace (RTX 40), Hopper, and Bl
 
 ## 3D Model Credits
 
-See [CREDITS.md](CREDITS.md) for full CC BY 4.0 / open-source 3D asset attributions (Ferrari 458 Italia, Khronos CarConcept, Stanford Dragon).
+See [CREDITS.md](CREDITS.md) for full CC BY 4.0 / open-source 3D asset attributions (Ferrari 458 Italia, Khronos CarConcept, Khronos DamagedHelmet, Stanford Dragon).
 
 ## License
 

@@ -1,46 +1,57 @@
+import CoreGraphics
 import Foundation
+import ImageIO
+import Metal
 import simd
 
-/// Ultra-fast loader for pre-baked zlib-compressed indexed binary meshes (`NVM1`).
-/// Zero runtime external dependencies; loads 180k-triangle smooth meshes in ~15 ms.
+struct TriUVPacked {
+    var uv01: SIMD4<Float> // (u0, v0, u1, v1)
+    var uv2p: SIMD4<Float> // (u2, v2, 0, 0)
+}
+
+/// Ultra-fast loader for pre-baked zlib-compressed indexed binary meshes (`NVM1`),
+/// per-triangle UV buffers, and bundled PBR JPEG/PNG textures (pure CoreGraphics, zero external deps).
 enum NVMeshLoader {
+    private static func resolveModelURL(filename: String) -> URL? {
+        let candidates: [URL] = [
+            Bundle.main.resourceURL?.appendingPathComponent("Models/\(filename)"),
+            Bundle.main.resourceURL?.appendingPathComponent(filename),
+            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+                .appendingPathComponent("assets/models/\(filename)"),
+            Bundle.main.executableURL?
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("assets/models/\(filename)")
+        ].compactMap { $0 }
+        return candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) })
+    }
+
+    private static func decompressZlib(_ compressed: Data) -> Data? {
+        // Apple's NSData.decompressed(using: .zlib) expects raw RFC-1951 deflate (no 2-byte 0x78 header or 4-byte Adler32 trailer).
+        let payload: Data
+        if compressed.count > 6 && compressed[0] == 0x78 {
+            payload = compressed.subdata(in: 2..<(compressed.count - 4))
+        } else {
+            payload = compressed
+        }
+        return try? (payload as NSData).decompressed(using: .zlib) as Data
+    }
+
     /// Binary layout (little-endian):
     /// Header (16B): magic "NVM1" (4B), vertCount (UInt32), triCount (UInt32), flags (UInt32)
     /// Vertices (vertCount * 18B): px, py, pz (Float32), nx, ny, nz (Int16 normalized / 32767)
     /// Triangles (triCount * 14B): i0, i1, i2 (UInt32), subMat (UInt8), paramByte (UInt8)
     static func loadBundledMesh(named name: String) -> RTMeshData? {
-        let candidates: [URL] = [
-            Bundle.main.resourceURL?.appendingPathComponent("Models/\(name).nvmesh.zlib"),
-            Bundle.main.resourceURL?.appendingPathComponent("\(name).nvmesh.zlib"),
-            // Dev fallback when launching SwiftPM binary directly outside .app bundle
-            URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-                .appendingPathComponent("assets/models/\(name).nvmesh.zlib"),
-            Bundle.main.executableURL?
-                .deletingLastPathComponent()
-                .deletingLastPathComponent()
-                .deletingLastPathComponent()
-                .appendingPathComponent("assets/models/\(name).nvmesh.zlib")
-        ].compactMap { $0 }
-
-        guard let fileURL = candidates.first(where: { FileManager.default.fileExists(atPath: $0.path) }),
+        guard let fileURL = resolveModelURL(filename: "\(name).nvmesh.zlib"),
               let compressed = try? Data(contentsOf: fileURL) else {
             fputs("[NVControl-GPUDemo] NVMeshLoader: missing model '\(name)'\n", stderr)
             return nil
         }
-
-        // Apple's NSData.decompressed(using: .zlib) expects raw RFC-1951 deflate (no 2-byte 0x78 header or 4-byte Adler32 trailer).
-        let deflatePayload: Data
-        if compressed.count > 6 && compressed[0] == 0x78 {
-            deflatePayload = compressed.subdata(in: 2..<(compressed.count - 4))
-        } else {
-            deflatePayload = compressed
-        }
-
-        guard let raw = try? (deflatePayload as NSData).decompressed(using: .zlib) as Data else {
+        guard let raw = decompressZlib(compressed) else {
             fputs("[NVControl-GPUDemo] NVMeshLoader: decompression failed for '\(name)' (\(compressed.count) bytes)\n", stderr)
             return nil
         }
-
         guard let mesh = decodeNVM1(raw) else {
             fputs("[NVControl-GPUDemo] NVMeshLoader: invalid NVM1 payload for '\(name)' (\(raw.count) raw bytes)\n", stderr)
             return nil
@@ -49,12 +60,99 @@ enum NVMeshLoader {
         return mesh
     }
 
+    static func loadBundledUVBuffer(named name: String, device: MTLDevice) -> MTLBuffer? {
+        guard let fileURL = resolveModelURL(filename: "\(name).bin.zlib"),
+              let compressed = try? Data(contentsOf: fileURL),
+              let raw = decompressZlib(compressed) else {
+            return makeFallbackUVBuffer(device: device)
+        }
+        let triCount = raw.count / 24
+        guard triCount > 0 else { return makeFallbackUVBuffer(device: device) }
+
+        var packed: [TriUVPacked] = []
+        packed.reserveCapacity(triCount)
+        raw.withUnsafeBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return }
+            for t in 0..<triCount {
+                let off = t * 24
+                var vals = [Float](repeating: 0, count: 6)
+                memcpy(&vals, base.advanced(by: off), 24)
+                packed.append(TriUVPacked(
+                    uv01: SIMD4<Float>(vals[0], vals[1], vals[2], vals[3]),
+                    uv2p: SIMD4<Float>(vals[4], vals[5], 0, 0)
+                ))
+            }
+        }
+        return device.makeBuffer(
+            bytes: packed,
+            length: packed.count * MemoryLayout<TriUVPacked>.stride,
+            options: .storageModeShared
+        )
+    }
+
+    static func makeFallbackUVBuffer(device: MTLDevice) -> MTLBuffer? {
+        var dummy = TriUVPacked(uv01: .zero, uv2p: .zero)
+        return device.makeBuffer(bytes: &dummy, length: MemoryLayout<TriUVPacked>.stride, options: .storageModeShared)
+    }
+
+    static func loadBundledTexture(filename: String, srgb: Bool, device: MTLDevice, fallbackRGBA: [UInt8] = [128, 128, 128, 255]) -> MTLTexture? {
+        if let fileURL = resolveModelURL(filename: filename),
+           let src = CGImageSourceCreateWithURL(fileURL as CFURL, nil),
+           let cgImg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+            let w = cgImg.width
+            let h = cgImg.height
+            let bytesPerRow = w * 4
+            var pixels = [UInt8](repeating: 0, count: h * bytesPerRow)
+            let cs = CGColorSpaceCreateDeviceRGB()
+            if let ctx = CGContext(
+                data: &pixels,
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: bytesPerRow,
+                space: cs,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) {
+                ctx.draw(cgImg, in: CGRect(x: 0, y: 0, width: w, height: h))
+                let td = MTLTextureDescriptor.texture2DDescriptor(
+                    pixelFormat: srgb ? .rgba8Unorm_srgb : .rgba8Unorm,
+                    width: w,
+                    height: h,
+                    mipmapped: false
+                )
+                td.storageMode = .managed
+                td.usage = .shaderRead
+                if let tex = device.makeTexture(descriptor: td) {
+                    tex.replace(
+                        region: MTLRegionMake2D(0, 0, w, h),
+                        mipmapLevel: 0,
+                        withBytes: pixels,
+                        bytesPerRow: bytesPerRow
+                    )
+                    return tex
+                }
+            }
+        }
+
+        // Safe 1x1 fallback texture
+        let td = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: srgb ? .rgba8Unorm_srgb : .rgba8Unorm,
+            width: 1,
+            height: 1,
+            mipmapped: false
+        )
+        td.storageMode = .managed
+        td.usage = .shaderRead
+        guard let tex = device.makeTexture(descriptor: td) else { return nil }
+        tex.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: fallbackRGBA, bytesPerRow: 4)
+        return tex
+    }
+
     static func decodeNVM1(_ data: Data) -> RTMeshData? {
         guard data.count >= 16 else { return nil }
         return data.withUnsafeBytes { rawBuf -> RTMeshData? in
             guard let base = rawBuf.baseAddress else { return nil }
             let magic = rawBuf.load(fromByteOffset: 0, as: UInt32.self)
-            // "NVM1" little-endian = 0x314D564E
             guard magic == 0x314D564E else { return nil }
 
             let vertCount = Int(rawBuf.load(fromByteOffset: 4, as: UInt32.self))

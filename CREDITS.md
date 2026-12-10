@@ -16,3 +16,8 @@ NVControl's built-in Metal BVH Ray Tracing & NVIDIA DLSS 4 showcase bundles pre-
    - **Source:** Stanford Computer Graphics Laboratory (via `KhronosGroup/glTF-Sample-Assets` `Models/DragonAttenuation`)
    - **License:** Open academic / Khronos glTF Sample Assets distribution terms (free for non-commercial & research/benchmark showcase use with attribution).
    - **Modifications:** Extracted dragon mesh, centered and normalized to pedestal scale, and packed into `NVM1` indexed binary format.
+
+4. **Damaged Helmet (`assets/models/damaged_helmet.nvmesh.zlib`, `helmet_albedo.jpg`, `helmet_mr.jpg`, `helmet_emissive.jpg`)**
+   - **Author:** *ctxwing* (© 2018, via `KhronosGroup/glTF-Sample-Assets` `Models/DamagedHelmet`)
+   - **License:** [Creative Commons Attribution 4.0 International (CC BY 4.0)](https://creativecommons.org/licenses/by/4.0/)
+   - **Modifications:** Extracted mesh, UV map, and resized 1024×1024 PBR albedo/metallic-roughness/emissive maps for real-time Metal BVH GGX ray tracing.
