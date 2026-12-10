@@ -335,6 +335,10 @@ rm -rf "$ICONSET"
 echo "[3/4] Assembling NVControl.app bundle..."
 cp "$BIN" "$APP/Contents/MacOS/NVControl"
 chmod 755 "$APP/Contents/MacOS/NVControl"
+if [ -d "$ROOT/assets/models" ]; then
+  mkdir -p "$APP/Contents/Resources/Models"
+  cp "$ROOT/assets/models"/*.nvmesh.zlib "$APP/Contents/Resources/Models/" 2>/dev/null || true
+fi
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -358,9 +362,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.3.0</string>
+    <string>1.3.1</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>

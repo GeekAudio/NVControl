@@ -31,8 +31,8 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 
 ### Built-in Live RTX Benchmarks (DLSS 4 & Metal BVH Ray Tracing)
 - One-click **Test DLSS 4** and **Test Ray Tracing** buttons right inside NVControl (runs in an isolated `--demo-only` child process so closing the demo window returns 100% of NGX DLSS + BVH + VRAM + threads back to macOS immediately), with an instant **Scene Switcher**:
-  - **Neo-Kyoto Rain RTX *(New in v1.3)*:** Game-style Cyberpunk rainy night boulevard built with real Metal BVH Acceleration Structures (`BLAS` + 3-slot `TLAS`) — wet asphalt mirror puddles with animated concentric raindrop ripples, 14 multi-story skyscrapers with procedural parallax-lit apartment windows & storefronts, 3D glowing cyberpunk neon signs, overhead pedestrian skybridge with animated holographic billboard & gliding **3-car cyber-monorail train**, sculpted **Hero Cyber-Supercar + live oncoming & passing traffic** casting headlight beams and crimson taillight reflections, flying **Hover-Spinner patrol cruiser**, volumetric streetlamp mist cones, falling rain streaks, and **3-pass separable quarter-res HDR Neon Bloom**.
-  - **Port Atrium RTX:** High-poly marble sanctuary (`5,118` BVH tris) with 6 fluted columns, 2,304-tri liquid-chrome Twisted Trefoil Torus Knot, brushed-gold/titanium astrolabe rings, and **2 Snell-refractive optical crystal glass orbs**.
+  - **Neo-Kyoto Rain RTX *(Upgraded in v1.3.1)*:** Photorealistic wet-night Cyberpunk boulevard powered by real Metal BVH Acceleration Structures (`740,000+` instanced triangles) — featuring a real **242k-triangle Ferrari 458 Italia** hero supercar + **3 live-traffic 165k-triangle Khronos Concept Hypercars** with clearcoat metallic paint, chrome alloy rims, crimson/yellow brake calipers, tinted glass, LED headlights & circular taillights, mirror-wet asphalt puddles with delicate multi-octave ripples, backlit fine night drizzle strictly within volumetric streetlamp & headlight beams, 14 multi-story skyscrapers with parallax-lit windows, 16 glowing neon signs, overhead skybridge with animated holographic billboard & gliding 3-car cyber-monorail, and **3-pass separable quarter-res HDR Bloom**.
+  - **Port Atrium RTX:** Veined Nero Marquina marble sanctuary (`94,000+` BVH tris) centered on a real **91k-triangle liquid-chrome Stanford Dragon**, 6 fluted columns, brushed-gold/titanium astrolabe rings, and **2 Snell-refractive optical crystal glass orbs**.
 - Live **Split-Screen (`DLSS 4 | Raw 360p`)**, **RT + DLSS 4 (`640×360 → 1440×810`)**, **Native `1440×810` RT**, and **Raw `360p`** modes, toggleable RT reflections & shadows, interactive orbit camera, frame-time sparkline HUD, and deterministic **15-second Benchmark Score Card** (Score, Avg FPS, 1% Low, Peak MRays/s).
 
 ### Instant No-Reboot Controls
@@ -52,11 +52,11 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 
 ## Quick Install (Prebuilt Release)
 
-1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.3.0-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
+1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.3.1-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
 2. **Terminal one-liner:**
 
 ```bash
-curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.3.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
+curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.3.1-macos-x86_64.zip" -o /tmp/NVControl.zip \
   && rm -rf /Applications/NVControl.app \
   && ditto -xk /tmp/NVControl.zip /Applications/ \
   && rm -f /tmp/NVControl.zip \
@@ -82,6 +82,10 @@ open dist/NVControl.app
 ## Supported GPUs
 
 Turing (RTX 20 / GTX 16), Ampere (RTX 30), Ada Lovelace (RTX 40), Hopper, and Blackwell (RTX 50) — including Small-BAR, Laptop TGP, and Multi-GPU setups.
+
+## 3D Model Credits
+
+See [CREDITS.md](CREDITS.md) for full CC BY 4.0 / open-source 3D asset attributions (Ferrari 458 Italia, Khronos CarConcept, Stanford Dragon).
 
 ## License
 

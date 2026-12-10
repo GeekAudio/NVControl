@@ -312,21 +312,28 @@ enum RTMath {
 //  13 = Illuminated Monorail passenger windows & cyber-trim
 
 enum NeoKyotoSceneBuilder {
-    static let instanceCount = 10
+    static let instanceCount = 9
 
-    /// Returns 7 BLAS meshes + the mapping from each of the 10 TLAS instances to its BLAS index.
+    /// Returns 7 BLAS meshes + mapping from each of the 9 TLAS instances to its BLAS index:
+    ///   0: Wet Boulevard & Sidewalks
+    ///   1: Megacity Skyscrapers & Storefronts
+    ///   2: Overhead Skybridges & Holographic Billboard
+    ///   3: Streetlamps & 3D Neon Signs
+    ///   4: Hero Ferrari 458 Italia (242k real tris, CC BY 4.0)
+    ///   5, 6, 7: Live Traffic Khronos Concept Hypercars (165k real tris instanced 3x, CC BY 4.0)
+    ///   8: Overhead Illuminated Cyber-Monorail Train
     static func buildMeshes() -> (blasMeshes: [RTMeshData], instanceBlasIndices: [Int]) {
         let road = makeBoulevardAndSidewalks()           // BLAS 0 -> Instance 0
         let city = makeMegacitySkyscrapers()             // BLAS 1 -> Instance 1
         let bridges = makeSkybridgesAndMonolith()        // BLAS 2 -> Instance 2
         let streetProps = makeStreetlampsAndNeonSigns()  // BLAS 3 -> Instance 3
-        let supercar = makeCyberSupercarMesh()           // BLAS 4 -> Instances 4, 5, 6, 7
-        let spinner = makeHoverSpinnerMesh()             // BLAS 5 -> Instance 8
-        let monorail = makeMonorailTrainMesh()           // BLAS 6 -> Instance 9
+        let ferrari = NVMeshLoader.loadBundledMesh(named: "ferrari_458") ?? makeCyberSupercarMesh()   // BLAS 4 -> Instance 4
+        let concept = NVMeshLoader.loadBundledMesh(named: "car_concept") ?? makeCyberSupercarMesh()   // BLAS 5 -> Instances 5, 6, 7
+        let monorail = makeMonorailTrainMesh()           // BLAS 6 -> Instance 8
 
         return (
-            blasMeshes: [road, city, bridges, streetProps, supercar, spinner, monorail],
-            instanceBlasIndices: [0, 1, 2, 3, 4, 4, 4, 4, 5, 6]
+            blasMeshes: [road, city, bridges, streetProps, ferrari, concept, monorail],
+            instanceBlasIndices: [0, 1, 2, 3, 4, 5, 5, 5, 6]
         )
     }
 
@@ -341,52 +348,43 @@ enum NeoKyotoSceneBuilder {
     }
 
     static func computeDynamicState(t: Float) -> DynamicFrameState {
-        // Static world layers
         let id = matrix_identity_float4x4
 
-        // Hero Cyber-Supercar (Instance 4): commanding 3/4 stance in right lane near illuminated crosswalk,
-        // subtle live engine suspension hum so reflections shimmer organically.
-        let heroYaw: Float = -0.11
-        let heroBob: Float = sin(t * 2.4) * 0.008
-        let heroPos = SIMD3<Float>(1.85, heroBob, 4.6)
+        // Hero Ferrari 458 Italia (Instance 4): commanding 3/4 stance in right lane near illuminated crosswalk
+        let heroYaw: Float = -0.18
+        let heroBob: Float = sin(t * 2.2) * 0.004
+        let heroPos = SIMD3<Float>(1.65, heroBob, 4.4)
         let heroM = RTMath.makeTranslation(heroPos) * RTMath.makeRotationY(heroYaw)
 
-        // Oncoming Cyber-Coupe #1 (Instance 5): fast left lane (-Z direction, headlights coming toward camera!)
+        // Oncoming Concept Hypercar #1 (Instance 5): fast left lane (-Z direction, headlights sweeping toward camera!)
         let span: Float = 86.0
-        let z1 = 58.0 - (t * 14.5).truncatingRemainder(dividingBy: span)
-        let car1Pos = SIMD3<Float>(-3.15, 0.0, z1)
+        let z1 = 56.0 - (t * 14.0).truncatingRemainder(dividingBy: span)
+        let car1Pos = SIMD3<Float>(-3.20, 0.0, z1)
         let car1M = RTMath.makeTranslation(car1Pos) * RTMath.makeRotationY(Float.pi)
 
-        // Oncoming Cyber-Coupe #2 (Instance 6): staggered 43m behind Car #1
-        let z2 = 58.0 - ((t * 14.5 + 43.0).truncatingRemainder(dividingBy: span))
-        let car2Pos = SIMD3<Float>(-3.15, 0.0, z2)
+        // Oncoming Concept Hypercar #2 (Instance 6): staggered 43m behind Car #1
+        let z2 = 56.0 - ((t * 14.0 + 43.0).truncatingRemainder(dividingBy: span))
+        let car2Pos = SIMD3<Float>(-3.20, 0.0, z2)
         let car2M = RTMath.makeTranslation(car2Pos) * RTMath.makeRotationY(Float.pi)
 
-        // Center-lane Fast Cruising Coupe #3 (Instance 7): speeding forward (+Z) past the Hero Car!
-        let z3 = -24.0 + (t * 12.0).truncatingRemainder(dividingBy: span)
-        let car3Pos = SIMD3<Float>(-0.55, 0.0, z3)
+        // Center-lane Fast Passing Concept Hypercar #3 (Instance 7): speeding forward (+Z) past our Ferrari!
+        let z3 = -24.0 + (t * 11.5).truncatingRemainder(dividingBy: span)
+        let car3Pos = SIMD3<Float>(-0.72, 0.0, z3)
         let car3M = RTMath.makeTranslation(car3Pos)
 
-        // Flying Hover-Spinner Patrol Cruiser (Instance 8): banking down the neon canyon above traffic
-        let spZ = 56.0 - ((t * 7.8 + 14.0).truncatingRemainder(dividingBy: 82.0))
-        let spX = -0.6 + sin(t * 0.72) * 2.2
-        let spY = 5.15 + sin(t * 1.35) * 0.42
-        let spRoll = cos(t * 0.72) * 0.16
-        let spinnerPos = SIMD3<Float>(spX, spY, spZ)
-        let spinnerM = RTMath.makeTranslation(spinnerPos)
-            * RTMath.makeRotationY(Float.pi + cos(t * 0.72) * 0.12)
-            * RTMath.makeRotationZ(spRoll)
-
-        // Overhead Cyber-Monorail Train (Instance 9): gliding smoothly across the skybridge at z = +18.2
+        // Overhead Cyber-Monorail Train (Instance 8): gliding smoothly across the skybridge at z = +18.2
         let monoX = -32.0 + (t * 7.2).truncatingRemainder(dividingBy: 64.0)
         let monoPos = SIMD3<Float>(monoX, 8.55, 18.2)
         let monoM = RTMath.makeTranslation(monoPos)
 
+        // Soft ambient overhead cyan/emerald street accent tracking the monorail above the intersection
+        let skyAccentPos = SIMD3<Float>(min(max(monoX, -9.0), 9.0), 7.6, 17.5)
+
         return DynamicFrameState(
-            models: [id, id, id, id, heroM, car1M, car2M, car3M, spinnerM, monoM],
-            spinnerPos: spinnerPos,
-            carLightA: SIMD4<Float>(car1Pos.x, 0.62, car1Pos.z - 2.35, 1.0),
-            carLightB: SIMD4<Float>(car2Pos.x, 0.62, car2Pos.z - 2.35, 1.0),
+            models: [id, id, id, id, heroM, car1M, car2M, car3M, monoM],
+            spinnerPos: skyAccentPos,
+            carLightA: SIMD4<Float>(car1Pos.x, 0.65, car1Pos.z - 2.15, 1.0),
+            carLightB: SIMD4<Float>(car2Pos.x, 0.65, car2Pos.z - 2.15, 1.0),
             heroCarPos: SIMD4<Float>(heroPos.x, heroPos.y, heroPos.z, heroYaw)
         )
     }
@@ -401,33 +399,34 @@ enum NeoKyotoSceneBuilder {
         userDistance: Float,
         mode: GPUDemoMode
     ) -> CameraBasis {
-        let heroAnchor = SIMD3<Float>(1.45, 1.05, 4.8)
+        let heroAnchor = SIMD3<Float>(1.55, 0.72, 4.4)
         if userOrbitActive && !benchmarkActive && mode != .dlssSplit {
-            let dist = max(3.2, min(userDistance * 1.25, 14.0))
+            let dist = max(2.8, min(userDistance * 1.15, 13.0))
             let x = heroAnchor.x + sin(userYaw) * cos(userPitch) * dist
-            let y = max(0.55, heroAnchor.y + sin(userPitch) * dist)
+            let y = max(0.45, heroAnchor.y + sin(userPitch) * dist)
             let z = heroAnchor.z - cos(userYaw) * cos(userPitch) * dist
-            return CameraBasis.lookAt(eye: SIMD3<Float>(x, y, z), target: SIMD3<Float>(0.55, 1.25, 8.2))
+            return CameraBasis.lookAt(eye: SIMD3<Float>(x, y, z), target: heroAnchor + SIMD3<Float>(-0.25, 0.15, 0.4))
         }
 
-        // AAA Cyberpunk game-trailer / 3DMark Speed Way scripted camera choreography:
-        // Low wet-puddle reflection glide behind Hero Supercar -> sweep past glossy side profile ->
-        // crane up showcasing overhead skybridge, monorail & neon canyon -> dramatic descent back to street!
+        // Photorealistic automotive showcase / Gran Turismo & Need for Speed cinematic orbit:
+        // Low mirror-puddle rear-3/4 glide showcasing Ferrari 458 curves & taillights ->
+        // sweeping around the sleek driver-side fender & alloy wheels as oncoming hypercar headlights flash past ->
+        // rising into a dramatic neon street-canyon vista toward the skybridge & monorail!
         let u: Float = benchmarkActive
             ? (t / Float(benchmarkDuration))
-            : ((t * 0.052).truncatingRemainder(dividingBy: 1.0))
+            : ((t * 0.048).truncatingRemainder(dividingBy: 1.0))
         let theta = u * Float.pi * 2.0
 
-        let eyeX = -0.35 + sin(theta) * 3.15 + sin(theta * 2.0) * 0.55
-        let eyeY = 1.48 + 0.92 * pow(0.5 - 0.5 * cos(theta), 1.4) + 0.25 * sin(theta * 2.0)
-        let eyeZ = -2.85 + sin(theta * 0.5) * 4.4 - cos(theta) * 1.45
+        let eyeX = -0.35 + sin(theta) * 2.95 + sin(theta * 2.0) * 0.40
+        let eyeY = 1.08 + 0.82 * pow(0.5 - 0.5 * cos(theta), 1.5) + 0.18 * sin(theta * 2.0)
+        let eyeZ = -1.65 + sin(theta * 0.5) * 3.85 - cos(theta) * 1.35
 
-        let targetX = 0.65 + sin(theta) * 0.75
-        let targetY = 1.55 + 1.45 * pow(0.5 - 0.5 * cos(theta), 1.6)
-        let targetZ = 10.5 + sin(theta * 0.5) * 7.5
+        let targetX = 0.85 + sin(theta) * 0.55
+        let targetY = 0.92 + 0.95 * pow(0.5 - 0.5 * cos(theta), 1.8)
+        let targetZ = 6.8 + sin(theta * 0.5) * 6.5
 
         return CameraBasis.lookAt(
-            eye: SIMD3<Float>(eyeX, max(0.68, eyeY), eyeZ),
+            eye: SIMD3<Float>(eyeX, max(0.58, eyeY), eyeZ),
             target: SIMD3<Float>(targetX, targetY, targetZ)
         )
     }
@@ -965,18 +964,42 @@ enum NeoKyotoSceneBuilder {
         return col;
     }
 
-    // Concentric animated raindrop ripples on wet asphalt puddles
+    // Subtle organic two-octave rainwater ripples on glossy wet asphalt puddles (non-grid-aligned)
     static float2 puddleRippleNormalOffset(float2 xz, float t) {
-        float2 cell = floor(xz * 1.35f);
-        float2 f = fract(xz * 1.35f) - 0.5f;
-        float h = hash21(cell);
-        float phase = fract(t * (0.75f + 0.45f * h) + h * 7.13f);
-        float2 center = float2(hash21(cell + 19.1f) - 0.5f, hash21(cell + 41.7f) - 0.5f) * 0.48f;
-        float2 d = f - center;
-        float dist = length(d);
-        float radius = phase * 0.42f;
-        float ring = sin((dist - radius) * 38.0f) * exp(-abs(dist - radius) * 18.0f) * (1.0f - phase);
-        return (d / max(dist, 0.001f)) * ring * 0.065f;
+        float2 offset = float2(0.0f);
+        // Octave 1: sparse natural raindrops
+        {
+            float2 p = xz * 1.05f;
+            float2 cell = floor(p);
+            float2 f = fract(p) - 0.5f;
+            float h = hash21(cell);
+            if (h > 0.35f) {
+                float phase = fract(t * (0.55f + 0.35f * h) + h * 9.31f);
+                float2 center = float2(hash21(cell + 17.3f) - 0.5f, hash21(cell + 43.1f) - 0.5f) * 0.52f;
+                float2 d = f - center;
+                float dist = length(d);
+                float radius = phase * 0.44f;
+                float ring = sin((dist - radius) * 34.0f) * exp(-abs(dist - radius) * 20.0f) * (1.0f - phase) * (1.0f - phase);
+                offset += (d / max(dist, 0.002f)) * ring * 0.024f;
+            }
+        }
+        // Octave 2: rotated offset layer so ripples never look grid-aligned
+        {
+            float2 rot = float2(xz.x * 0.8f - xz.y * 0.6f, xz.x * 0.6f + xz.y * 0.8f) * 1.62f + float2(7.3f, 2.1f);
+            float2 cell = floor(rot);
+            float2 f = fract(rot) - 0.5f;
+            float h = hash21(cell + 11.7f);
+            if (h > 0.48f) {
+                float phase = fract(t * (0.68f + 0.32f * h) + h * 13.7f);
+                float2 center = float2(hash21(cell + 29.5f) - 0.5f, hash21(cell + 61.9f) - 0.5f) * 0.50f;
+                float2 d = f - center;
+                float dist = length(d);
+                float radius = phase * 0.38f;
+                float ring = sin((dist - radius) * 40.0f) * exp(-abs(dist - radius) * 24.0f) * (1.0f - phase) * (1.0f - phase);
+                offset += (d / max(dist, 0.002f)) * ring * 0.016f;
+            }
+        }
+        return offset;
     }
 
     // Procedural Japanese-inspired cyberpunk glowing glyph & neon frame pattern for 3D signs
@@ -1171,33 +1194,53 @@ enum NeoKyotoSceneBuilder {
             reflectivity = 0.28f;
             shininess = 64.0f;
         } else if (subMat == 8) {
-            // SCULPTED CYBER-SUPERCAR METALLIC CLEARCOAT PAINT (distinct tint per car instance!)
-            float flake = 0.93f + 0.07f * vnoise((lp.xz + lp.xy) * 28.0f);
+            // SCULPTED AUTOMOTIVE METALLIC CLEARCOAT PAINT (Ferrari 458 + Khronos Concept Hypercars!)
+            float flake = 0.96f + 0.04f * vnoise((lp.xz + lp.xy) * 34.0f);
             if (instMatId == 4u) {
-                // Hero Car: Satin Liquid-Titanium / Dark Gunmetal Pearl with crisp mirror clearcoat
-                albedo = float3(0.11f, 0.13f, 0.16f) * flake;
-                metalTint = float3(0.90f, 0.96f, 1.00f);
+                // Hero Ferrari 458 Italia: Iconic Rosso Corsa Metallic Pearl with mirror clearcoat!
+                albedo = float3(0.42f, 0.022f, 0.028f) * flake;
+                metalTint = float3(1.00f, 0.86f, 0.88f);
+                reflectivity = 0.82f;
+                shininess = 240.0f;
+            } else if (instMatId == 5u) {
+                // Oncoming Concept Hypercar #1: Liquid Satin Titanium / Silver Pearl
+                albedo = float3(0.26f, 0.28f, 0.32f) * flake;
+                metalTint = float3(0.95f, 0.97f, 1.00f);
+                reflectivity = 0.86f;
+                shininess = 230.0f;
+            } else if (instMatId == 6u) {
+                // Oncoming Concept Hypercar #2: Electric Deep Cobalt Metallic
+                albedo = float3(0.032f, 0.11f, 0.34f) * flake;
+                metalTint = float3(0.76f, 0.88f, 1.00f);
                 reflectivity = 0.84f;
                 shininess = 220.0f;
-            } else if (instMatId == 5u) {
-                // Oncoming Car #1: Metallic Crimson Ruby
-                albedo = float3(0.32f, 0.035f, 0.055f) * flake;
-                metalTint = float3(1.00f, 0.65f, 0.68f);
-                reflectivity = 0.78f;
-                shininess = 190.0f;
-            } else if (instMatId == 6u) {
-                // Oncoming Car #2: Electric Deep Cobalt
-                albedo = float3(0.04f, 0.11f, 0.30f) * flake;
-                metalTint = float3(0.68f, 0.85f, 1.00f);
-                reflectivity = 0.78f;
-                shininess = 190.0f;
             } else {
-                // Fast-lane Car #3: Brushed Cyber-Silver
-                albedo = float3(0.22f, 0.24f, 0.27f) * flake;
-                metalTint = float3(0.94f, 0.96f, 1.00f);
-                reflectivity = 0.82f;
-                shininess = 200.0f;
+                // Fast-lane Concept Hypercar #3: Deep NVIDIA Emerald-Obsidian Pearl
+                albedo = float3(0.038f, 0.18f, 0.065f) * flake;
+                metalTint = float3(0.80f, 1.00f, 0.84f);
+                reflectivity = 0.84f;
+                shininess = 220.0f;
             }
+        } else if (subMat == 14) {
+            // Gloss Carbon Fiber / Secondary Dark Clearcoat Accent Panels
+            float weave = 0.90f + 0.10f * sin((lp.x + lp.z) * 75.0f) * sin((lp.x - lp.z) * 75.0f);
+            albedo = float3(0.035f, 0.038f, 0.044f) * weave;
+            metalTint = float3(0.84f, 0.88f, 0.92f);
+            reflectivity = 0.62f;
+            shininess = 180.0f;
+        } else if (subMat == 15) {
+            // Polished Chrome Alloy Rims, Side Mirrors & Machined Steel Brake Discs
+            float bright = mix(0.55f, 1.00f, paramA);
+            albedo = float3(0.32f, 0.34f, 0.38f) * bright;
+            metalTint = float3(0.96f, 0.98f, 1.00f);
+            reflectivity = mix(0.68f, 0.92f, paramA);
+            shininess = 260.0f;
+        } else if (subMat == 16) {
+            // Anodized Crimson Sports Brake Calipers & Red Leather Trim
+            albedo = float3(0.48f, 0.035f, 0.040f);
+            metalTint = float3(1.00f, 0.65f, 0.65f);
+            reflectivity = 0.55f;
+            shininess = 140.0f;
         } else if (subMat == 9) {
             // Reflective tinted automotive windshield & illuminated storefront display windows
             albedo = float3(0.025f, 0.035f, 0.048f);
@@ -1399,32 +1442,31 @@ enum NeoKyotoSceneBuilder {
             vol += float3(0.85f, 1.15f, 1.55f) * exp(-dB * 1.45f) * 0.32f;
         }
 
-        // 3) Flying Spinner atmospheric halo
+        // 3) Subtle overhead skybridge atmospheric mist
         {
             float3 relS = spinnerPos - ro;
             float projS = clamp(dot(relS, rd), 0.0f, hitDist);
             float dS = length((ro + rd * projS) - spinnerPos);
-            vol += float3(0.24f, 0.92f, 1.35f) * exp(-dS * 0.85f) * 0.26f;
+            vol += float3(0.16f, 0.68f, 0.92f) * exp(-dS * 0.55f) * 0.12f;
         }
 
-        // 4) Two-layer cinematic falling rain streaks catching neon & streetlamp light
-        float rain = 0.0f;
-        for (int layer = 0; layer < 2; layer++) {
-            float scale = (layer == 0) ? 52.0f : 86.0f;
-            float speed = (layer == 0) ? 2.65f : 3.90f;
-            float2 ruv = float2(uv.x * scale + uv.y * 3.8f, uv.y * (scale * 0.16f) - t * speed);
-            float colId = floor(ruv.x);
-            float rowId = floor(ruv.y + hash21(float2(colId, float(layer) * 13.7f)) * 9.0f);
-            float dropSeed = hash21(float2(colId, rowId + float(layer) * 31.1f));
-            if (dropSeed > 0.74f) {
-                float2 f = fract(ruv);
-                float streakX = smoothstep(0.11f, 0.01f, abs(f.x - 0.5f));
-                float streakY = smoothstep(0.0f, 0.35f, f.y) * smoothstep(1.0f, 0.55f, f.y);
-                rain += streakX * streakY * (layer == 0 ? 0.13f : 0.07f);
+        // 4) Photorealistic backlit fine night drizzle ONLY catching bright streetlamp & headlight beams!
+        // Zero thick 2D grid stripes across dark areas — natural depth-faded fine specular mist.
+        float lightEnergy = clamp(dot(vol, float3(0.33f)) * 2.2f, 0.0f, 1.0f);
+        if (lightEnergy > 0.05f && hitDist > 2.2f) {
+            float2 p1 = float2(uv.x * 210.0f + uv.y * 14.0f, uv.y * 16.0f - t * 6.8f);
+            float c1 = floor(p1.x);
+            float jitterX = (hash21(float2(c1, 7.13f)) - 0.5f) * 0.65f;
+            float r1 = floor(p1.y + hash21(float2(c1, 19.7f)) * 13.0f);
+            float seed = hash21(float2(c1, r1));
+            if (seed > 0.86f) {
+                float2 f = fract(p1);
+                float thinX = smoothstep(0.065f, 0.008f, abs(f.x - (0.5f + jitterX * 0.4f)));
+                float fadeY = smoothstep(0.05f, 0.45f, f.y) * smoothstep(0.95f, 0.55f, f.y);
+                float depthMask = smoothstep(2.2f, 10.0f, hitDist);
+                vol += float3(0.72f, 0.82f, 0.94f) * (thinX * fadeY * lightEnergy * depthMask * 0.14f);
             }
         }
-        float3 rainTint = mix(float3(0.45f, 0.72f, 0.95f), float3(0.95f, 0.72f, 0.45f), smoothstep(0.2f, 0.8f, uv.y));
-        vol += rainTint * rain * smoothstep(1.5f, 9.0f, hitDist);
 
         return vol;
     }
@@ -1480,7 +1522,7 @@ enum NeoKyotoSceneBuilder {
                 break;
             }
 
-            uint iid = min(res.instance_id, 9u);
+            uint iid = min(res.instance_id, 8u);
             InstanceMeta inst = instances[iid];
             TriVertexNormals tn = triNormals[inst.triOffset + res.primitive_id];
             float2 b = res.triangle_barycentric_coord;

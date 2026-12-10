@@ -532,12 +532,12 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         let sceneDesc: String
         if activeScene == .neoKyoto {
             sceneDesc = isVietnamese
-                ? "Neo-Kyoto BVH (\(totalTriangles) tam giác · Mưa + Vũng nước gương + Siêu xe + Monorail)"
-                : "Neo-Kyoto BVH (\(totalTriangles) tris · Rain + Mirror Puddles + Cyber-Traffic + Monorail)"
+                ? "Neo-Kyoto BVH (\(totalTriangles) tam giác · Ferrari 458 + Concept Hypercars + Đường ướt gương)"
+                : "Neo-Kyoto BVH (\(totalTriangles) tris · Ferrari 458 + Concept Hypercars + Wet Mirror Boulevard)"
         } else {
             sceneDesc = isVietnamese
-                ? "Port Atrium BVH (\(totalTriangles) tam giác · Kính khúc xạ + Gương + Bóng mềm)"
-                : "Port Atrium BVH (\(totalTriangles) tris · Refractive Glass + Mirror + Soft Shadows)"
+                ? "Port Atrium BVH (\(totalTriangles) tam giác · Rồng Stanford Chrome + Kính khúc xạ + Bóng mềm)"
+                : "Port Atrium BVH (\(totalTriangles) tris · Stanford Dragon Chrome + Refractive Glass + Soft Shadows)"
         }
         let rtTag = usingBVHRayTracing ? sceneDesc : (isVietnamese ? "Chế độ dự phòng" : "Fallback mode")
 
@@ -857,10 +857,12 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             let atLib = try dev.makeLibrary(source: Self.rtShaderMSL, options: nil)
             if let fn = atLib.makeFunction(name: "trace_rt_atrium") {
                 atriumPSO = try dev.makeComputePipelineState(function: fn)
+                let heroSculpture = NVMeshLoader.loadBundledMesh(named: "stanford_dragon")
+                    ?? Self.makeTrefoilTorusKnotMesh(uSegs: 96, vSegs: 12)
                 let atriumMeshes: [RTMeshData] = [
                     Self.makeFloorMesh(halfSize: 16.0),
                     Self.makeAtriumArchitectureMesh(),
-                    Self.makeTrefoilTorusKnotMesh(uSegs: 96, vSegs: 12),
+                    heroSculpture,
                     Self.makeTorusRingMesh(majorR: 1.62, minorR: 0.048, uSegs: 48, vSegs: 8),
                     Self.makeTorusRingMesh(majorR: 1.30, minorR: 0.042, uSegs: 40, vSegs: 8),
                     Self.makeIcosphereMesh(subdivisions: 2, radius: 0.44),
