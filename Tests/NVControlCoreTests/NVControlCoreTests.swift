@@ -58,10 +58,10 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertThrowsError(try ConfigEngine.normalize(fpsDesc, rawValue: "5"))
         XCTAssertThrowsError(try ConfigEngine.normalize(fpsDesc, rawValue: "1001"))
 
-        let vibDesc = DriverCatalog.byId["vibrance"]!
-        XCTAssertEqual(try ConfigEngine.normalize(vibDesc, rawValue: "150"), "150")
-        XCTAssertThrowsError(try ConfigEngine.normalize(vibDesc, rawValue: "250"))
-        XCTAssertThrowsError(try ConfigEngine.normalize(vibDesc, rawValue: "-5"))
+        let hzDesc = DriverCatalog.byId["startup-hz"]!
+        XCTAssertEqual(try ConfigEngine.normalize(hzDesc, rawValue: "144"), "144")
+        XCTAssertThrowsError(try ConfigEngine.normalize(hzDesc, rawValue: "500"))
+        XCTAssertThrowsError(try ConfigEngine.normalize(hzDesc, rawValue: "-1"))
 
         let localMapDesc = DriverCatalog.byId["local-map-sysmem"]!
         XCTAssertEqual(try ConfigEngine.normalize(localMapDesc, rawValue: "apps"), "apps")
@@ -205,6 +205,50 @@ final class NVControlCoreTests: XCTestCase {
 
         let rtd3 = DriverCatalog.byId["rtd3"]!
         XCTAssertEqual(try ConfigEngine.normalize(rtd3, rawValue: "on"), "1")
+
+        // Dead v3.4 no-op options must not be exposed in the catalog
+        XCTAssertNil(DriverCatalog.byId["vibrance"])
+        XCTAssertNil(DriverCatalog.byId["dsr"])
+        XCTAssertNil(DriverCatalog.byId["rotscale"])
+        XCTAssertNil(DriverCatalog.byId["nvenc-hevc-444"])
+    }
+
+    func testUserBlockOverridesPreserveTopLevelDefaultsOnReset() throws {
+        let baseConf = """
+        NVMTL_VRAM_HEADROOM_MB=256
+        NVMTL_NVENCVT=1
+        NVMTL_WEBKIT_NVDEC=1
+        """
+
+        let planOverride = try ConfigEngine.buildPlan(
+            desiredValues: [
+                "vram-headroom": "512",
+                "nvencvt": "0",
+                "webkit-nvdec": "0"
+            ],
+            currentConfText: baseConf,
+            currentBootArgs: ""
+        )
+        let overriddenConf = try XCTUnwrap(planOverride.newConfText)
+        XCTAssertTrue(overriddenConf.contains(DriverCatalog.blockStart))
+        XCTAssertTrue(overriddenConf.contains("NVMTL_VRAM_HEADROOM_MB=512"))
+        XCTAssertTrue(overriddenConf.contains("NVMTL_NVENCVT=0"))
+        XCTAssertTrue(overriddenConf.contains("NVMTL_WEBKIT_NVDEC=0"))
+
+        let planReset = try ConfigEngine.buildPlan(
+            desiredValues: [
+                "vram-headroom": nil,
+                "nvencvt": nil,
+                "webkit-nvdec": nil
+            ],
+            currentConfText: overriddenConf,
+            currentBootArgs: ""
+        )
+        let resetConf = try XCTUnwrap(planReset.newConfText)
+        XCTAssertFalse(resetConf.contains(DriverCatalog.blockStart))
+        XCTAssertTrue(resetConf.contains("NVMTL_VRAM_HEADROOM_MB=256"))
+        XCTAssertTrue(resetConf.contains("NVMTL_NVENCVT=1"))
+        XCTAssertTrue(resetConf.contains("NVMTL_WEBKIT_NVDEC=1"))
     }
 
     func testLiveColorLUTComputationAndSysctlAllowlist() {
@@ -246,7 +290,7 @@ final class NVControlCoreTests: XCTestCase {
             "color-compression": "1",
             "local-map-sysmem": "apps",
             "dlss-preset": "11",
-            "nvenc-hevc-444": "1",
+            "nvconv-tf32": "3",
             "ws-rt-gate": "5120"
         ]
         let data = try ConfigEngine.exportProfileJSON(values: input, gpuName: "RTX 4050")
@@ -254,7 +298,7 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertEqual(restored["color-compression"] ?? nil, "1")
         XCTAssertEqual(restored["local-map-sysmem"] ?? nil, "apps")
         XCTAssertEqual(restored["dlss-preset"] ?? nil, "11")
-        XCTAssertEqual(restored["nvenc-hevc-444"] ?? nil, "1")
+        XCTAssertEqual(restored["nvconv-tf32"] ?? nil, "3")
         XCTAssertEqual(restored["ws-rt-gate"] ?? nil, "5120")
 
         let malicious = #"{"schemaVersion":1,"exportedAt":"now","gpuName":"x","settings":{"fps-limit":"evil;rm -rf /"}}"#.data(using: .utf8)!

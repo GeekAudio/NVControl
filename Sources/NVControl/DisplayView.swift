@@ -14,11 +14,7 @@ struct DisplayView: View {
     }
 
     private var scalingSettings: [SettingDescriptor] {
-        ["hidpi", "dsr", "rotscale", "surround", "edp-backlight"].compactMap { DriverCatalog.byId[$0] }
-    }
-
-    private var vibranceValue: Int {
-        Int(viewModel.value(for: "vibrance") ?? "") ?? 100
+        ["hidpi", "surround", "edp-backlight"].compactMap { DriverCatalog.byId[$0] }
     }
 
     var body: some View {
@@ -26,7 +22,6 @@ struct DisplayView: View {
             VStack(alignment: .leading, spacing: 18) {
                 connectedDisplaysSection
                 liveColorToneCard
-                vibranceInteractiveCard
 
                 ProGroupCard(title: l.t("HDR & Tần số quét (Boot-args · Cần khởi động lại)", "HDR & Refresh Rate (Boot-args · Reboot Required)"), icon: "sparkles.tv") {
                     settingsList(hdrSettings)
@@ -270,89 +265,6 @@ struct DisplayView: View {
                 .tint(NVTheme.accent)
         }
         .frame(maxWidth: .infinity)
-    }
-
-    // MARK: - Live Digital Vibrance Studio Card
-
-    private var vibranceInteractiveCard: some View {
-        ProCard(padding: 16) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            Text(l.t("Độ rực màu (Digital Vibrance)", "Digital Vibrance"))
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(NVTheme.textPrimary)
-                            EffectTag(effect: .reboot, l10n: l)
-                        }
-                        Text(l.t("Kéo thanh trượt để xem trước mức độ bão hòa màu (100% là trung tính).", "Drag to preview color saturation boost (100% is neutral)."))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(NVTheme.textSecondary)
-                    }
-                    Spacer()
-                    Text("\(vibranceValue)%")
-                        .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(NVTheme.textPrimary)
-                }
-
-                // Purposeful color preview strip (the only rainbow element in the app, specifically for saturation preview)
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.85, green: 0.28, blue: 0.30),
-                                Color(red: 0.90, green: 0.60, blue: 0.22),
-                                Color(red: 0.44, green: 0.72, blue: 0.20),
-                                Color(red: 0.20, green: 0.66, blue: 0.80),
-                                Color(red: 0.38, green: 0.46, blue: 0.86)
-                            ],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .saturation(Double(vibranceValue) / 100.0)
-                    .frame(height: 22)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
-                    )
-
-                HStack(spacing: 12) {
-                    Slider(
-                        value: Binding(
-                            get: { Double(vibranceValue) },
-                            set: { v in
-                                let rounded = Int(v.rounded())
-                                viewModel.setValue(rounded == 100 ? nil : "\(rounded)", for: "vibrance")
-                            }
-                        ),
-                        in: 0...200,
-                        step: 5
-                    )
-                    .tint(NVTheme.accent)
-
-                    HStack(spacing: 4) {
-                        ForEach([100, 125, 150], id: \.self) { snap in
-                            let active = vibranceValue == snap
-                            Button {
-                                viewModel.setValue(snap == 100 ? nil : "\(snap)", for: "vibrance")
-                            } label: {
-                                Text("\(snap)%")
-                                    .font(.system(size: 11, weight: active ? .semibold : .regular, design: .rounded))
-                                    .foregroundStyle(active ? NVTheme.textPrimary : NVTheme.textSecondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(active ? NVTheme.controlActive : NVTheme.surfaceElevated)
-                                    )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     private func settingsList(_ items: [SettingDescriptor]) -> some View {

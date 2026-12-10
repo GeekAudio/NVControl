@@ -54,7 +54,7 @@
     <td width="50%" align="center">
       <img src="assets/screenshots/display.png" alt="Display & Color Controls" width="100%" /><br/>
       <strong>Display &amp; Color</strong><br/>
-      <sub>Live resolution/Hz switcher, hardware ColorSync LUT sliders, HDR10, VRR &amp; Digital Vibrance</sub>
+      <sub>Live resolution/Hz switcher, hardware ColorSync LUT sliders, HDR10, VRR &amp; HiDPI scaling</sub>
     </td>
   </tr>
   <tr>
@@ -105,10 +105,10 @@
 <details>
 <summary><strong>Expand complete list of supported <code>nvrm610.conf</code>, <code>boot-args</code>, and per-app settings</strong></summary>
 
-- **Display & Color (`boot-args`):** HDR10, 10-bit / 30-bit Scanout, VRR / G-Sync Compatible, Output BPC, Pixel Format (`RGB`/`YCbCr`), Dynamic Range, interactive Digital Vibrance (`0–200%`), HiDPI, DSR, Rotated Scaling, Surround bitmask, eDP Backlight, Startup Refresh Hz.
+- **Display & Color (`boot-args`):** HDR10, 10-bit / 30-bit Scanout, VRR / G-Sync Compatible, Output BPC, Pixel Format (`RGB`/`YCbCr`), Dynamic Range, HiDPI, Surround bitmask, eDP Backlight, Startup Refresh Hz.
 - **3D, VRAM, Power & Ray Tracing (`nvrm610.conf` user block):** DCC Color Compression, BAR1 VRAM placement (`NVK_LOCAL_MAP_SYSMEM`, `NVK_BAR_VRAM`), Shared VRAM + Budget, Hazard Tracking & Dynamic Rendering, Compute Overlap, GENERAL Image Layout, Hardware GDQ (`Ampere`/`Ada`/`Blackwell`), Staged IOSurface Upload Batch (`NVMTL_SURFIN_STAGE_BATCH`, `v3.4+`), NVK Hardware RT Query (`NVK_HWRT_QUERY`, `v3.4+`), Hardware RT Curves (`NVK_CURVES`), Background Shader Pre-Translation, Pipeline Threads, Private/Image Pools, Low-Latency Queue Depth, Shader Cache Cap + **Clear Cache**, GPU Boost Policy (`NVRM_610_BOOST`), Desktop Power Limit (`NVRM_610_MAXPOWER_MW`), Event-Driven Sync Wait (`NVRM_EVENT_WAIT`), VRAM Headroom & Spill, ZCULL, Depth Compression, Async Copy Engine, Game GPU Priority, **DLSS SR / Preset E–K / Ray Reconstruction / Frame Gen**, HWRT, RT Working-Set Floor (`NVMTL_WS_RT_GATE_MB`), **ANGLE Metal** (`NVMTL_ANGLE_METAL`), and **macOS 26 Metal 4** (`NVMTL_METAL4`).
 - **AI / CoreML Tensor-Core (`NVConv`, PR #56):** `NVMTL_NVCONV`, `NVMTL_NVCONV_TC64`, `NVMTL_NVCONV_MMA` (automatically toggled off on non-Tensor GTX 16xx / T-series), and `NVMTL_NVCONV_TF32` (`0–3`).
-- **Per-App Programs & Video:** Visual per-app **FPS Cap** editor (`NVMTL_FPS_LIMIT`) with macOS `.app` picker, Sandboxed NVDEC allowlist, VideoToolbox NVENC + HEVC 4:4:4 10-bit, WebKit NVDEC, and Multi-GPU app routing (`NVMTL_CARD`).
+- **Per-App Programs & Video:** Visual per-app **FPS Cap** editor (`NVMTL_FPS_LIMIT`) with macOS `.app` picker, Sandboxed NVDEC allowlist, VideoToolbox NVENC (`NVMTL_NVENCVT`), WebKit NVDEC, and Multi-GPU app routing (`NVMTL_CARD`).
 - **Kernel, Turing / Small-BAR & Power (`boot-args`):** Safe Copy-Path Scanout (`-nvrmnoflip`), Turing Firmware Settle Delay (`nvrmsettle`), Disable NVRM Sleep Hooks (`-nvrmnopm`), `nvrmsyscap` Wired RAM Cap, Notebook Dynamic TGP (`nvrmtgp`), Runtime D3 (`nvrtd3`), ACPI Backlight (`nvrmacpibl`), PCIe ASPM L1 (`nvrmaspm`), and Experimental Multi-GPU (`nvmultigpu`).
 
 </details>

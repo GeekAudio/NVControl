@@ -165,43 +165,12 @@ public enum DriverCatalog {
             defaultDescription: "Auto"
         ),
         SettingDescriptor(
-            id: "vibrance",
-            group: .display,
-            title: "Digital Vibrance",
-            subtitle: "Display saturation gain (100 = neutral, >100 = more vivid).",
-            storage: .bootArg,
-            key: "nvfbvib",
-            kind: .integer(min: 0, max: 200, step: 5, unit: "%"),
-            effect: .reboot,
-            defaultDescription: "100%"
-        ),
-        SettingDescriptor(
             id: "hidpi",
             group: .display,
             title: "HiDPI Scaled Modes",
             subtitle: "Generate Retina 'looks like' scaled modes up to 2x panel raster.",
             storage: .bootArg,
             key: "nvfbhidpi",
-            kind: .toggle,
-            effect: .reboot
-        ),
-        SettingDescriptor(
-            id: "dsr",
-            group: .display,
-            title: "Dynamic Super Resolution (DSR)",
-            subtitle: "Offer higher-than-native desktop resolutions downscaled to the panel.",
-            storage: .bootArg,
-            key: "nvfbdsr",
-            kind: .toggle,
-            effect: .reboot
-        ),
-        SettingDescriptor(
-            id: "rotscale",
-            group: .display,
-            title: "Scaled Modes on Rotated Displays",
-            subtitle: "Expose extra scaled resolutions when a monitor is rotated 90° / 270°.",
-            storage: .bootArg,
-            key: "nvfbrotscale",
             kind: .toggle,
             effect: .reboot
         ),
@@ -220,12 +189,12 @@ public enum DriverCatalog {
             id: "edp-backlight",
             group: .display,
             title: "Laptop eDP AUX Backlight",
-            subtitle: "Control internal laptop panel brightness over DisplayPort AUX.",
+            subtitle: "Enable internal laptop panel brightness over DisplayPort AUX (nvfbedpbl=1) when ACPI control does not apply.",
             storage: .bootArg,
             key: "nvfbedpbl",
             kind: .toggle,
             effect: .reboot,
-            defaultDescription: "On"
+            defaultDescription: "Off"
         ),
         SettingDescriptor(
             id: "startup-hz",
@@ -499,7 +468,7 @@ public enum DriverCatalog {
             group: .performance,
             title: "WindowServer VRAM Headroom",
             subtitle: "VRAM kept reserved for macOS WindowServer & display scanout under heavy GPU load.",
-            storage: .confTopLevel,
+            storage: .confUserBlock,
             key: "NVMTL_VRAM_HEADROOM_MB",
             kind: .integer(min: 128, max: 4096, step: 128, unit: "MB"),
             effect: .relogin,
@@ -773,29 +742,18 @@ public enum DriverCatalog {
             group: .video,
             title: "NVENC VideoToolbox Hardware Encoding",
             subtitle: "Enable bundled NVIDIA hardware video encoder codecs for VideoToolbox.",
-            storage: .confTopLevel,
+            storage: .confUserBlock,
             key: "NVMTL_NVENCVT",
             kind: .toggle,
             effect: .relaunchApp,
             defaultDescription: "On"
         ),
         SettingDescriptor(
-            id: "nvenc-hevc-444",
-            group: .video,
-            title: "NVENC HEVC 4:4:4 & 10-bit 4:4:4",
-            subtitle: "Expose HEVC Main 4:4:4 and 4:4:4 10-bit hardware encode profiles in VideoToolbox.",
-            storage: .confUserBlock,
-            key: "NVMTL_NVENC_HEVC_444",
-            kind: .toggle,
-            effect: .relaunchApp,
-            defaultDescription: "Off"
-        ),
-        SettingDescriptor(
             id: "webkit-nvdec",
             group: .video,
             title: "WebKit Hardware Video Decode (NVDEC)",
             subtitle: "Enable hardware video decoding via optional NVWebKitFixup helper.",
-            storage: .confTopLevel,
+            storage: .confUserBlock,
             key: "NVMTL_WEBKIT_NVDEC",
             kind: .toggle,
             effect: .relaunchApp,

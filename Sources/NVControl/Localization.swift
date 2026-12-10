@@ -34,7 +34,7 @@ struct L10n: Sendable {
         case .dashboard:
             return t("Giám sát GPU thời gian thực, xung nhịp, điện năng và cấu hình nhanh", "Real-time GPU telemetry, clocks, power, and quick profiles")
         case .display:
-            return t("HDR, màu sắc, VRR / G-Sync, Digital Vibrance và độ phân giải HiDPI", "HDR, color output, VRR / G-Sync, Digital Vibrance, and HiDPI scaling")
+            return t("HDR, màu sắc, VRR / G-Sync, ColorSync LUT và độ phân giải HiDPI", "HDR, color output, VRR / G-Sync, ColorSync LUT, and HiDPI scaling")
         case .performance:
             return t("Tinh chỉnh nén VRAM, BAR1, Metal Hazard, GDQ, Shader Cache và Kernel", "VRAM compression, BAR1, Metal Hazard, GDQ, Shader Cache, and Kernel")
         case .programs:
@@ -107,10 +107,7 @@ struct L10n: Sendable {
         case "bpc": return "Độ sâu màu đầu ra"
         case "format": return "Định dạng điểm ảnh"
         case "range": return "Dải động màu (Dynamic Range)"
-        case "vibrance": return "Độ rực màu (Digital Vibrance)"
         case "hidpi": return "Chế độ HiDPI Retina"
-        case "dsr": return "Siêu phân giải động (DSR)"
-        case "rotscale": return "Độ phân giải scale khi xoay màn"
         case "surround": return "Ghép nhiều màn hình (Surround)"
         case "edp-backlight": return "Điều chỉnh độ sáng màn laptop (eDP AUX)"
         case "startup-hz": return "Tần số quét ưu tiên khi khởi động"
@@ -138,7 +135,6 @@ struct L10n: Sendable {
         case "nvconv-mma": return "Nhánh Tensor-Core HMMA trong NVConv"
         case "nvconv-tf32": return "Độ chính xác Tensor-Core AI / CoreML (TF32)"
         case "ws-rt-gate": return "Ngưỡng VRAM mở khóa menu Ray Tracing"
-        case "nvenc-hevc-444": return "Mã hóa phần cứng HEVC 4:4:4 & 10-bit"
         case "local-map-sysmem": return "Đặt Shader & Descriptor lên BAR1 VRAM"
         case "shared-vram": return "Đệm bộ nhớ Shared trên VRAM"
         case "shared-vram-budget": return "Giới hạn VRAM cho Shared Buffer"
@@ -184,12 +180,9 @@ struct L10n: Sendable {
         case "bpc": return "Số bit mỗi kênh màu truyền qua cáp DisplayPort / HDMI."
         case "format": return "Chuẩn mã hóa màu truyền ra màn hình (RGB hoặc YCbCr)."
         case "range": return "Full (0–255) cho màn máy tính hoặc Limited (16–235) cho TV."
-        case "vibrance": return "Độ bão hòa màu hiển thị (100% là trung tính, trên 100% rực rỡ hơn)."
         case "hidpi": return "Tạo các mức phân giải sắc nét kiểu Retina gấp đôi mật độ điểm ảnh."
-        case "dsr": return "Render độ phân giải cao hơn màn hình thật rồi thu nhỏ cho sắc nét hơn."
-        case "rotscale": return "Mở thêm mức phân giải khi xoay dọc màn hình 90° / 270°."
         case "surround": return "Bitmask gộp nhiều màn thành một màn lớn (ví dụ 3 = màn 0 + màn 1)."
-        case "edp-backlight": return "Mặc định bật; tắt nếu bị xung đột thanh chỉnh sáng trên laptop."
+        case "edp-backlight": return "Bật điều khiển độ sáng màn laptop qua DisplayPort AUX (nvfbedpbl=1) nếu ACPI không hoạt động."
         case "startup-hz": return "Đặt tần số quét mong muốn (24–360 Hz) ngay khi WindowServer khởi tạo màn hình."
         case "color-compression": return "Bật nén không mất dữ liệu cho render target, MSAA và depth (WindowServer tự bỏ qua an toàn)."
         case "gpu-boost": return "Chọn chế độ đẩy xung GPU: 'Chỉ ứng dụng' giúp WindowServer không giữ xung cao gây nóng máy."
@@ -215,7 +208,6 @@ struct L10n: Sendable {
         case "nvconv-mma": return "Dùng nhân Tensor Core HMMA trong NVConv; tắt (0) trên GTX 16xx để chỉ chạy nhánh FP32 float4."
         case "nvconv-tf32": return "Tuỳ chọn nạp FP16 / tích luỹ FP32 trên Tensor Core (vẫn khóa epilogue theo FP32) giúp tăng mạnh tốc độ ML & Geekbench."
         case "ws-rt-gate": return "Mức working-set tối thiểu báo về cho game để mở khóa tùy chọn Ray Tracing trong menu game."
-        case "nvenc-hevc-444": return "Mở profile mã hóa phần cứng HEVC Main 4:4:4 và 4:4:4 10-bit trong VideoToolbox."
         case "local-map-sysmem": return "Đặt shader heap & descriptor lên BAR1 VRAM cho ứng dụng; máy Small-BAR tự rơi về RAM an toàn."
         case "shared-vram": return "Giữ Metal Shared buffer nóng trên VRAM, bỏ qua copyback chỉ đọc và gộp batch chuyển dữ liệu."
         case "shared-vram-budget": return "Mức VRAM tối đa mỗi tiến trình được dùng cho bộ nhớ Shared."
