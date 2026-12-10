@@ -73,6 +73,9 @@ final class AppViewModel {
     private static let langKey = "NVControl.language"
     private static let menuModeKey = "NVControl.menuBarMode"
     private static let pollModeKey = "NVControl.pollMode"
+    private static let autoUpdateKey = "NVControl.autoCheckUpdates"
+    private static let lastUpdateCheckKey = "NVControl.lastUpdateCheckTimestamp"
+    private static let autoUpdateIntervalSec: TimeInterval = 12 * 3600
 
     var selectedTab: SidebarTab = .dashboard
     var selectedChart: ChartMetric = .temp
@@ -110,6 +113,19 @@ final class AppViewModel {
     }
 
     var launchAtLoginEnabled: Bool = false
+
+    // Software Update state (zero idle network spam — auto-checks at most once every 12h)
+    var autoCheckUpdates: Bool {
+        didSet { UserDefaults.standard.set(autoCheckUpdates, forKey: Self.autoUpdateKey) }
+    }
+    var isCheckingUpdates: Bool = false
+    var availableUpdate: ReleaseInfo? = nil
+    var updateStatusMessage: String? = nil
+    var updateBannerDismissed: Bool = false
+
+    var currentVersionString: String {
+        UpdateChecker.currentBundleVersion().description
+    }
 
     var l10n: L10n { L10n(lang: language) }
 
@@ -170,6 +186,12 @@ final class AppViewModel {
             self.pollMode = parsedPoll
         } else {
             self.pollMode = .balanced
+        }
+
+        if UserDefaults.standard.object(forKey: Self.autoUpdateKey) != nil {
+            self.autoCheckUpdates = UserDefaults.standard.bool(forKey: Self.autoUpdateKey)
+        } else {
+            self.autoCheckUpdates = true
         }
 
         self.launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
@@ -252,6 +274,76 @@ final class AppViewModel {
             await reloadConfigAndSystem()
         }
         updatePollingActivity()
+        scheduleAutoUpdateCheckIfDue()
+    }
+
+    private func scheduleAutoUpdateCheckIfDue() {
+        guard autoCheckUpdates else { return }
+        let lastTs = UserDefaults.standard.double(forKey: Self.lastUpdateCheckKey)
+        let nowTs = Date().timeIntervalSince1970
+        guard lastTs <= 0 || (nowTs - lastTs) >= Self.autoUpdateIntervalSec else { return }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            await self?.checkForUpdates(manual: false)
+        }
+    }
+
+    func checkForUpdates(manual: Bool) async {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        defer { isCheckingUpdates = false }
+
+        let result = await UpdateChecker.checkLatestRelease()
+        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastUpdateCheckKey)
+
+        switch result {
+        case let .updateAvailable(_, release):
+            availableUpdate = release
+            updateBannerDismissed = false
+            updateStatusMessage = l10n.t(
+                "Có bản cập nhật mới v\(release.version.description)",
+                "Update v\(release.version.description) is available"
+            )
+            if manual {
+                showToast(
+                    l10n.t("Đã tìm thấy NVControl v\(release.version.description)! Bấm tải bộ cài .dmg ngay.",
+                           "Found NVControl v\(release.version.description)! Click to download the .dmg installer."),
+                    isError: false
+                )
+            }
+        case let .upToDate(current, _):
+            availableUpdate = nil
+            updateStatusMessage = l10n.t(
+                "Bạn đang dùng bản mới nhất (v\(current.description))",
+                "Up to date (v\(current.description))"
+            )
+            if manual {
+                showToast(
+                    l10n.t("NVControl v\(current.description) đã là phiên bản mới nhất.",
+                           "NVControl v\(current.description) is already up to date."),
+                    isError: false
+                )
+            }
+        case let .failed(reason):
+            if manual {
+                updateStatusMessage = l10n.t("Không kiểm tra được cập nhật", "Update check failed")
+                showToast(
+                    l10n.t("Không kiểm tra được bản cập nhật: \(reason)",
+                           "Unable to check for updates: \(reason)"),
+                    isError: true
+                )
+            }
+        }
+    }
+
+    func openUpdateDownload() {
+        guard let release = availableUpdate else { return }
+        NSWorkspace.shared.open(release.preferredDownloadURL)
+    }
+
+    func openUpdateReleaseNotes() {
+        guard let release = availableUpdate else { return }
+        NSWorkspace.shared.open(release.htmlURL)
     }
 
     func stop() {

@@ -5,7 +5,7 @@
 <h1 align="center">NVControl</h1>
 
 <p align="center">
-  <strong>Native macOS Control Panel, Menu Bar GPU Monitor &amp; Port Atrium RTX (DLSS 4 + Metal BVH Ray Tracing) Benchmark</strong><br/>
+  <strong>Native macOS Control Panel, Menu Bar GPU Monitor &amp; Dual-Scene RTX (DLSS 4 + Metal BVH Ray Tracing) Benchmark</strong><br/>
   for NVIDIA GPUs running on <a href="https://github.com/HighDelay/nvidia-macos-driver-nvk">nvidia-macos-driver-nvk</a>
 </p>
 
@@ -19,19 +19,21 @@
 
 ---
 
-Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~1.3 MB native app bundle, `0.0%` idle CPU, macOS 15.0+, full **Vietnamese & English** live UI switcher).
+Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~1.4 MB native app bundle, `0.0%` idle CPU, macOS 15.0+, full **Vietnamese & English** live UI switcher, **Auto-Check Updates**, and **drag-and-drop `.dmg` installer**).
 
 ## Key Features
 
 ### Live Telemetry & Menu Bar Monitor
+- Automatic hardware discovery via Metal (`MTLCopyAllDevices`) + `nvmtl-smi` across any NVIDIA Turing / Ampere / Ada / Hopper / Blackwell GPU (desktop, laptop TGP, Quadro/Workstation, and Multi-GPU).
 - Real-time **GPU Temperature, Power Draw / TGP Limit, GPU / Memory / NVENC / NVDEC %, Graphics / Memory / Video / SM Clocks, P-State, Fan RPM, and decoded Throttle Reasons** via `nvmtl-smi`.
 - Zero-overhead native `sysctl` monitoring for **NVRM Wired RAM** (`debug.nvrm_sys_wired_pages` / peak / cap / refused), **NVRMFB Mapped VRAM**, compositor display flip latency, Surface GPU timeouts, Notebook TGP Boost state, and macOS Swap.
-- Adaptive background polling (`0.0%` idle CPU; pauses completely when hidden in *Icon Only* mode), 4 Menu Bar readout modes, and **Launch at Login** (`SMAppService`).
+- Adaptive background polling (`0.0%` idle CPU; pauses completely when hidden in *Icon Only* mode), 4 Menu Bar readout modes, **Launch at Login** (`SMAppService`), and built-in **GitHub Release Auto-Check Updates**.
 
-### Built-in **Port Atrium RTX** Live Benchmark (DLSS 4 & Metal BVH Ray Tracing)
-- One-click **Test DLSS 4** and **Test Ray Tracing** buttons right inside NVControl (runs in an isolated `--demo-only` child process so closing the demo window returns 100% of NGX DLSS + BVH + VRAM + threads back to macOS immediately).
-- **5,118 real BVH triangles** across 8 animated Metal Acceleration Structure (`BLAS` + 3-slot `TLAS`) instances: Nero Marquina wet veined marble floor, 6 fluted architectural columns, luminous skylight & sanctuary portal, 2,304-tri liquid-chrome Twisted Trefoil Torus Knot, dual brushed-gold/titanium astrolabe rings, and **2 real Snell-refractive optical crystal glass orbs**.
-- Live **Split-Screen (`DLSS 4 | Raw 270p`)**, **RT + DLSS 4**, **Native 1440×810 RT**, and **Raw 270p** modes, toggleable multi-bounce reflections/refraction, interactive orbit camera, frame-time sparkline HUD, and a deterministic **15-second Benchmark** with Score Card (Score, Avg FPS, 1% Low, Peak MRays/s).
+### Built-in Live RTX Benchmarks (DLSS 4 & Metal BVH Ray Tracing)
+- One-click **Test DLSS 4** and **Test Ray Tracing** buttons right inside NVControl (runs in an isolated `--demo-only` child process so closing the demo window returns 100% of NGX DLSS + BVH + VRAM + threads back to macOS immediately), with an instant **Scene Switcher**:
+  - **Neo-Kyoto Rain RTX *(New in v1.3)*:** Game-style Cyberpunk rainy night boulevard built with real Metal BVH Acceleration Structures (`BLAS` + 3-slot `TLAS`) — wet asphalt mirror puddles with animated concentric raindrop ripples, 14 multi-story skyscrapers with procedural parallax-lit apartment windows & storefronts, 3D glowing cyberpunk neon signs, overhead pedestrian skybridge with animated holographic billboard & gliding **3-car cyber-monorail train**, sculpted **Hero Cyber-Supercar + live oncoming & passing traffic** casting headlight beams and crimson taillight reflections, flying **Hover-Spinner patrol cruiser**, volumetric streetlamp mist cones, falling rain streaks, and **3-pass separable quarter-res HDR Neon Bloom**.
+  - **Port Atrium RTX:** High-poly marble sanctuary (`5,118` BVH tris) with 6 fluted columns, 2,304-tri liquid-chrome Twisted Trefoil Torus Knot, brushed-gold/titanium astrolabe rings, and **2 Snell-refractive optical crystal glass orbs**.
+- Live **Split-Screen (`DLSS 4 | Raw 360p`)**, **RT + DLSS 4 (`640×360 → 1440×810`)**, **Native `1440×810` RT**, and **Raw `360p`** modes, toggleable RT reflections & shadows, interactive orbit camera, frame-time sparkline HUD, and deterministic **15-second Benchmark Score Card** (Score, Avg FPS, 1% Low, Peak MRays/s).
 
 ### Instant No-Reboot Controls
 - **Live Display Resolution, HiDPI & Refresh Rate Switcher** (CoreGraphics `CGConfigureDisplayWithDisplayMode` — zero reboot).
@@ -46,14 +48,15 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 
 ### Safety, Profiles & Diagnostics
 - Writes strictly inside `# --- my settings, kept on update ---` in `/Library/GPUBundles/nvmtl/nvrm610.conf` and preserves all unrelated OpenCore `boot-args`.
-- Automatic timestamped backup before every write, **Rollback** manager, **Export / Import `.json` Tuning Profiles** (full schema validation), one-click **Sanitized Bug Report** export (strips usernames and private IPs), and one-click **Install to `/Applications`**.
+- Automatic timestamped backup before every write, **Rollback** manager, **Export / Import `.json` Tuning Profiles** (full schema validation), one-click **Sanitized Bug Report** export (strips usernames and private IPs), built-in **Auto-Check Update**, and drag-and-drop `.dmg` installer.
 
 ## Quick Install (Prebuilt Release)
 
-Download the latest signed `.zip` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest) or run in Terminal:
+1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.3.0-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
+2. **Terminal one-liner:**
 
 ```bash
-curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.2.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
+curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.3.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
   && rm -rf /Applications/NVControl.app \
   && ditto -xk /tmp/NVControl.zip /Applications/ \
   && rm -f /tmp/NVControl.zip \
@@ -63,11 +66,14 @@ curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-
 ## Build from Source
 
 ```bash
-# Run unit tests (14 XCTest cases)
+# Run unit tests (16 XCTest cases)
 swift test
 
 # Build & sign NVControl.app bundle into dist/NVControl.app
 bash scripts/build_app.sh
+
+# Package drag-and-drop .dmg and companion .zip into dist/
+bash scripts/build_dmg.sh
 
 # Launch
 open dist/NVControl.app

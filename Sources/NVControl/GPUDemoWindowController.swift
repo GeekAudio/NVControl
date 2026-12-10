@@ -4,63 +4,18 @@ import MetalFX
 import QuartzCore
 import simd
 
-enum GPUDemoMode: Int, CaseIterable, Sendable {
-    case dlssSplit = 0
-    case rtDlss = 1
-    case rtNative = 2
-    case rawLowRes = 3
-}
-
-private struct TriVertexNormals {
-    var n0: SIMD4<Float>
-    var n1: SIMD4<Float>
-    var n2: SIMD4<Float>
-}
-
-private struct InstanceMeta {
-    var curModel: simd_float4x4
-    var invCurModel: simd_float4x4
-    var prevModel: simd_float4x4
-    var normalMat: simd_float4x4
-    var triOffset: UInt32
-    var materialId: UInt32
-    var pad0: UInt32 = 0
-    var pad1: UInt32 = 0
-}
-
-private struct SceneUniforms {
-    var time: Float
-    var prevTime: Float
-    var jitter: SIMD2<Float>
-    var renderSize: SIMD2<Float>
-    var outSize: SIMD2<Float>
-    var camPos: SIMD4<Float>
-    var camRight: SIMD4<Float>
-    var camUp: SIMD4<Float>
-    var camForward: SIMD4<Float>
-    var prevCamPos: SIMD4<Float>
-    var prevCamRight: SIMD4<Float>
-    var prevCamUp: SIMD4<Float>
-    var prevCamForward: SIMD4<Float>
-    var keyLightPos: SIMD4<Float>
-    var viewMode: Int32      // 0=split, 1=rt+dlss, 2=rt native, 3=raw 270p
-    var rtEffects: Int32     // 1=full reflections+refraction+shadows, 0=primary only
-    var splitX: Float
-    var frameIndex: UInt32
-}
-
-private struct CameraBasis {
-    var pos: SIMD3<Float>
-    var right: SIMD3<Float>
-    var up: SIMD3<Float>
-    var forward: SIMD3<Float>
-
-    static func lookAt(eye: SIMD3<Float>, target: SIMD3<Float>) -> CameraBasis {
-        let f = simd_normalize(target - eye)
-        let r = simd_normalize(simd_cross(f, SIMD3<Float>(0, 1, 0)))
-        let u = simd_cross(r, f)
-        return CameraBasis(pos: eye, right: r, up: u, forward: f)
-    }
+private struct SceneBVHRig {
+    let instanceCount: Int
+    let instanceBlasIndices: [Int]
+    let instanceTriOffsets: [UInt32]
+    let totalTriangles: Int
+    let blasList: [MTLAccelerationStructure]
+    let tlasList: [MTLAccelerationStructure]
+    let tlasScratches: [MTLBuffer]
+    let tlasArgBufs: [MTLBuffer]
+    let triNormalsBuf: MTLBuffer
+    let instBuffers: [MTLBuffer]
+    let metaBuffers: [MTLBuffer]
 }
 
 private final class InteractiveMetalView: NSView {
@@ -196,12 +151,14 @@ private final class TelemetryOverlayView: NSView {
 
 @MainActor
 final class GPUDemoWindowController: NSObject, NSWindowDelegate {
-    private static let lowW = 480
-    private static let lowH = 270
+    private static let lowW = 640
+    private static let lowH = 360
     private static let outW = 1440
     private static let outH = 810
+    private static let bloomW = 360
+    private static let bloomH = 202
     private static let maxInFlight = 3
-    private static let instanceCount = 8
+    private static let atriumInstanceCount = 8
     private static let benchmarkDurationSec: Double = 15.0
 
     private var window: NSWindow?
@@ -216,16 +173,19 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
 
     private var statusLabel: NSTextField?
     private var hintLabel: NSTextField?
+    private var sceneSegment: NSSegmentedControl?
     private var modeSegment: NSSegmentedControl?
     private var rtToggleButton: NSButton?
     private var benchButton: NSButton?
     private var timer: Timer?
 
     private var isVietnamese: Bool = true
+    private var activeScene: GPUDemoScene = .neoKyoto
     private var mode: GPUDemoMode = .dlssSplit
     private var rtEffectsEnabled: Bool = true
     private var manualSplit: Bool = false
     private var manualSplitX: Float = 0.5
+    private var forceScalerReset: Bool = true
 
     // Free orbit camera overrides (active when user drags in fullscreen modes)
     private var userOrbitActive: Bool = false
@@ -240,25 +200,21 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private var benchmarkPeakMrays: Double = 0
     private var lastFrameTimestamp: Double = 0
 
-    // Metal / Ray Tracing / DLSS state
+    // Metal / Ray Tracing / Bloom / DLSS state
     private var device: MTLDevice?
     private var queue: MTLCommandQueue?
-    private var rtPSO: MTLComputePipelineState?
+    private var neoKyotoPSO: MTLComputePipelineState?
+    private var atriumPSO: MTLComputePipelineState?
     private var fallbackPSO: MTLComputePipelineState?
+    private var bloomDownPSO: MTLComputePipelineState?
+    private var bloomBlurHPSO: MTLComputePipelineState?
+    private var bloomBlurVPSO: MTLComputePipelineState?
     private var blitPSO: MTLRenderPipelineState?
     private var scaler: MTLFXTemporalScaler?
     private var scalerClassName: String = "Unavailable"
-    private var usingBVHRayTracing: Bool = false
-    private var totalTriangles: Int = 0
-    private var instanceTriOffsets: [UInt32] = []
 
-    private var blasList: [MTLAccelerationStructure] = []
-    private var tlasList: [MTLAccelerationStructure] = []
-    private var tlasScratches: [MTLBuffer] = []
-    private var tlasArgBufs: [MTLBuffer] = []
-    private var triNormalsBuf: MTLBuffer?
-    private var instBuffers: [MTLBuffer] = []
-    private var metaBuffers: [MTLBuffer] = []
+    private var neoKyotoRig: SceneBVHRig?
+    private var atriumRig: SceneBVHRig?
 
     private var lowColorTex: MTLTexture?
     private var lowDepthTex: MTLTexture?
@@ -267,31 +223,53 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private var nativeColorTex: MTLTexture?
     private var nativeDepthTex: MTLTexture?
     private var nativeMotionTex: MTLTexture?
+    private var bloomTexA: MTLTexture?
+    private var bloomTexB: MTLTexture?
 
     private let frameSemaphore = DispatchSemaphore(value: maxInFlight)
     private var ringIndex: Int = 0
     private var frameIndex: UInt32 = 0
     private var startTime: Double = 0
     private var prevTime: Double = 0
-    private var prevModels: [simd_float4x4] = Array(repeating: matrix_identity_float4x4, count: instanceCount)
-    private var prevCamera: CameraBasis = CameraBasis.lookAt(eye: SIMD3(0, 2.0, -5.2), target: SIMD3(0, 1.35, 0.5))
+    private var prevModels: [simd_float4x4] = []
+    private var prevCamera: CameraBasis = CameraBasis.lookAt(eye: SIMD3(0, 1.8, -3.5), target: SIMD3(0.5, 1.5, 10.0))
     private var fpsAccumStart: Double = 0
     private var fpsFrames: Int = 0
     private var raysAccum: Double = 0
     private var lastErrorMessage: String?
 
-    func present(mode initialMode: GPUDemoMode, isVietnamese: Bool) {
+    private var currentRig: SceneBVHRig? {
+        activeScene == .neoKyoto ? neoKyotoRig : atriumRig
+    }
+
+    private var currentRTPSO: MTLComputePipelineState? {
+        activeScene == .neoKyoto ? neoKyotoPSO : atriumPSO
+    }
+
+    private var usingBVHRayTracing: Bool {
+        currentRig != nil && currentRTPSO != nil
+    }
+
+    private var totalTriangles: Int {
+        currentRig?.totalTriangles ?? 0
+    }
+
+    func present(mode initialMode: GPUDemoMode, scene initialScene: GPUDemoScene = .neoKyoto, isVietnamese: Bool) {
         self.isVietnamese = isVietnamese
+        self.activeScene = initialScene
         self.mode = initialMode
         self.rtEffectsEnabled = true
         self.manualSplit = false
         self.userOrbitActive = false
         self.benchmarkActive = false
+        self.forceScalerReset = true
 
         if let existing = window {
             scoreOverlay?.isHidden = true
+            sceneSegment?.selectedSegment = initialScene.rawValue
             modeSegment?.selectedSegment = initialMode.rawValue
             rtToggleButton?.state = .on
+            resetTemporalStateForActiveScene()
             updateLocalizedChrome()
             existing.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -327,7 +305,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     // MARK: - Window & Pro Benchmark Chrome
 
     private func buildWindow() {
-        let frame = NSRect(x: 0, y: 0, width: 1280, height: 788)
+        let frame = NSRect(x: 0, y: 0, width: 1340, height: 822)
         let win = NSWindow(
             contentRect: frame,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -338,14 +316,14 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         win.isReleasedWhenClosed = false
         win.appearance = NSAppearance(named: .darkAqua)
         win.backgroundColor = NSColor(red: 0.055, green: 0.063, blue: 0.075, alpha: 1.0)
-        win.minSize = NSSize(width: 1020, height: 640)
+        win.minSize = NSSize(width: 1140, height: 680)
         win.center()
 
         guard let root = win.contentView else { return }
         root.wantsLayer = true
         root.layer?.backgroundColor = NSColor(red: 0.055, green: 0.063, blue: 0.075, alpha: 1.0).cgColor
 
-        let barHeight: CGFloat = 68
+        let barHeight: CGFloat = 76
         let topBar = NSView(frame: NSRect(x: 0, y: frame.height - barHeight, width: frame.width, height: barHeight))
         topBar.autoresizingMask = [.width, .minYMargin]
         topBar.wantsLayer = true
@@ -358,7 +336,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         topBar.addSubview(hairline)
 
         let status = NSTextField(labelWithString: "")
-        status.frame = NSRect(x: 16, y: 36, width: 540, height: 20)
+        status.frame = NSRect(x: 16, y: 44, width: 520, height: 20)
         status.font = .monospacedDigitSystemFont(ofSize: 12.5, weight: .semibold)
         status.textColor = NSColor(white: 0.94, alpha: 1.0)
         status.autoresizingMask = [.width]
@@ -366,25 +344,39 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         statusLabel = status
 
         let hint = NSTextField(labelWithString: "")
-        hint.frame = NSRect(x: 16, y: 12, width: 540, height: 18)
+        hint.frame = NSRect(x: 16, y: 14, width: 560, height: 18)
         hint.font = .systemFont(ofSize: 11, weight: .regular)
         hint.textColor = NSColor(white: 0.60, alpha: 1.0)
         hint.autoresizingMask = [.width]
         topBar.addSubview(hint)
         hintLabel = hint
 
+        // Row 1 (right-aligned): Scene Switcher + Benchmark 15s
+        let sceneSeg = NSSegmentedControl(
+            labels: ["Neo-Kyoto RTX", "Port Atrium RTX"],
+            trackingMode: .selectOne,
+            target: self,
+            action: #selector(sceneSegmentChanged(_:))
+        )
+        sceneSeg.frame = NSRect(x: frame.width - 420, y: 42, width: 244, height: 26)
+        sceneSeg.autoresizingMask = [.minXMargin]
+        sceneSeg.selectedSegment = activeScene.rawValue
+        topBar.addSubview(sceneSeg)
+        sceneSegment = sceneSeg
+
         let benchBtn = NSButton(title: "", target: self, action: #selector(toggleBenchmarkRun(_:)))
         benchBtn.bezelStyle = .rounded
-        benchBtn.frame = NSRect(x: frame.width - 708, y: 19, width: 152, height: 28)
+        benchBtn.frame = NSRect(x: frame.width - 168, y: 41, width: 152, height: 28)
         benchBtn.autoresizingMask = [.minXMargin]
         benchBtn.font = .systemFont(ofSize: 11.5, weight: .semibold)
         benchBtn.contentTintColor = NSColor(red: 0.463, green: 0.725, blue: 0.0, alpha: 1.0)
         topBar.addSubview(benchBtn)
         benchButton = benchBtn
 
+        // Row 2 (right-aligned): RT Toggle + View Mode Segment
         let rtBtn = NSButton(checkboxWithTitle: "", target: self, action: #selector(rtToggleChanged(_:)))
         rtBtn.state = rtEffectsEnabled ? .on : .off
-        rtBtn.frame = NSRect(x: frame.width - 548, y: 21, width: 146, height: 24)
+        rtBtn.frame = NSRect(x: frame.width - 548, y: 11, width: 146, height: 22)
         rtBtn.autoresizingMask = [.minXMargin]
         rtBtn.font = .systemFont(ofSize: 11.5, weight: .medium)
         topBar.addSubview(rtBtn)
@@ -396,7 +388,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             target: self,
             action: #selector(modeSegmentChanged(_:))
         )
-        seg.frame = NSRect(x: frame.width - 394, y: 19, width: 378, height: 28)
+        seg.frame = NSRect(x: frame.width - 394, y: 9, width: 378, height: 26)
         seg.autoresizingMask = [.minXMargin]
         seg.selectedSegment = mode.rawValue
         topBar.addSubview(seg)
@@ -513,11 +505,12 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     }
 
     private func updateLocalizedChrome() {
-        window?.title = isVietnamese
-            ? "NVControl — Port Atrium RTX · NVIDIA DLSS 4 & Metal BVH Ray Tracing"
-            : "NVControl — Port Atrium RTX · NVIDIA DLSS 4 & Metal BVH Ray Tracing"
+        let sceneName = (activeScene == .neoKyoto) ? "Neo-Kyoto Rain RTX" : "Port Atrium RTX"
+        window?.title = "NVControl — \(sceneName) · NVIDIA DLSS 4 & Metal BVH Ray Tracing"
 
-        rtToggleButton?.title = isVietnamese ? "Phản chiếu & Kính RT" : "RT Mirror & Glass"
+        rtToggleButton?.title = (activeScene == .neoKyoto)
+            ? (isVietnamese ? "Phản chiếu & Bóng RT" : "RT Reflections & Shadows")
+            : (isVietnamese ? "Phản chiếu & Kính RT" : "RT Mirror & Glass")
 
         if benchmarkActive {
             benchButton?.title = isVietnamese ? "Dừng Benchmark" : "Stop Benchmark"
@@ -526,8 +519,8 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
 
         let labels: [String] = isVietnamese
-            ? ["Chia đôi", "RT + DLSS 4", "RT Gốc", "Gốc 270p"]
-            : ["Split", "RT + DLSS 4", "Native RT", "Raw 270p"]
+            ? ["Chia đôi", "RT + DLSS 4", "RT Gốc", "Gốc 360p"]
+            : ["Split", "RT + DLSS 4", "Native RT", "Raw 360p"]
         for (idx, text) in labels.enumerated() {
             modeSegment?.setLabel(text, forSegment: idx)
         }
@@ -536,9 +529,17 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     }
 
     private func updateHintLine() {
-        let rtTag = usingBVHRayTracing
-            ? (isVietnamese ? "Port Atrium BVH (\(totalTriangles) tam giác · Kính khúc xạ + Gương + Bóng mềm)" : "Port Atrium BVH (\(totalTriangles) tris · Refractive Glass + Mirror + Soft Shadows)")
-            : (isVietnamese ? "Chế độ dự phòng" : "Fallback mode")
+        let sceneDesc: String
+        if activeScene == .neoKyoto {
+            sceneDesc = isVietnamese
+                ? "Neo-Kyoto BVH (\(totalTriangles) tam giác · Mưa + Vũng nước gương + Siêu xe + Monorail)"
+                : "Neo-Kyoto BVH (\(totalTriangles) tris · Rain + Mirror Puddles + Cyber-Traffic + Monorail)"
+        } else {
+            sceneDesc = isVietnamese
+                ? "Port Atrium BVH (\(totalTriangles) tam giác · Kính khúc xạ + Gương + Bóng mềm)"
+                : "Port Atrium BVH (\(totalTriangles) tris · Refractive Glass + Mirror + Soft Shadows)"
+        }
+        let rtTag = usingBVHRayTracing ? sceneDesc : (isVietnamese ? "Chế độ dự phòng" : "Fallback mode")
 
         if benchmarkActive {
             hintLabel?.stringValue = isVietnamese
@@ -550,20 +551,34 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         switch mode {
         case .dlssSplit:
             hintLabel?.stringValue = isVietnamese
-                ? "TRÁI: NVIDIA DLSS 4 (1440×810) | PHẢI: Gốc 480×270 · Kéo chuột soi vạch, nhấp đúp tự quét · \(rtTag)"
-                : "LEFT: NVIDIA DLSS 4 (1440×810) | RIGHT: Raw 480×270 · Drag divider, double-click auto-sweep · \(rtTag)"
+                ? "TRÁI: NVIDIA DLSS 4 (1440×810) | PHẢI: Gốc 640×360 · Kéo chuột soi vạch, nhấp đúp tự quét · \(rtTag)"
+                : "LEFT: NVIDIA DLSS 4 (1440×810) | RIGHT: Raw 640×360 · Drag divider, double-click auto-sweep · \(rtTag)"
         case .rtDlss:
             hintLabel?.stringValue = isVietnamese
                 ? "Kéo chuột xoay camera tự do, cuộn để zoom, nhấp đúp bay tự động · \(rtTag)"
                 : "Drag to orbit camera, scroll to zoom, double-click for cinematic flythrough · \(rtTag)"
         case .rtNative:
             hintLabel?.stringValue = isVietnamese
-                ? "Ray Tracing gốc 1440×810 (9× số tia) · Kéo chuột xoay camera, bấm 'Chạy Benchmark' để chấm điểm · \(rtTag)"
-                : "Native 1440×810 Ray Tracing (9× rays) · Drag to orbit, click 'Run Benchmark' to score · \(rtTag)"
+                ? "Ray Tracing gốc 1440×810 (5× số tia) · Kéo chuột xoay camera, bấm 'Chạy Benchmark' để chấm điểm · \(rtTag)"
+                : "Native 1440×810 Ray Tracing (5× rays) · Drag to orbit, click 'Run Benchmark' to score · \(rtTag)"
         case .rawLowRes:
             hintLabel?.stringValue = isVietnamese
-                ? "Đầu vào 480×270 chưa qua DLSS · Kéo chuột xoay camera tự do · \(rtTag)"
-                : "Raw 480×270 input without DLSS · Drag to orbit camera · \(rtTag)"
+                ? "Đầu vào 640×360 chưa qua DLSS · Kéo chuột xoay camera tự do · \(rtTag)"
+                : "Raw 640×360 input without DLSS · Drag to orbit camera · \(rtTag)"
+        }
+    }
+
+    @objc private func sceneSegmentChanged(_ sender: NSSegmentedControl) {
+        if let next = GPUDemoScene(rawValue: sender.selectedSegment), next != activeScene {
+            if benchmarkActive {
+                benchmarkActive = false
+                metalView?.metalLayer.displaySyncEnabled = true
+            }
+            scoreOverlay?.isHidden = true
+            activeScene = next
+            userOrbitActive = false
+            resetTemporalStateForActiveScene()
+            updateLocalizedChrome()
         }
     }
 
@@ -646,11 +661,12 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
 
         let modeName: String = (mode == .rtNative)
             ? (isVietnamese ? "RT Gốc 1440×810 (Native)" : "Native 1440×810 RT")
-            : "RT + NVIDIA DLSS 4 (480×270 → 1440×810)"
+            : "RT + NVIDIA DLSS 4 (640×360 → 1440×810)"
+        let sceneTitle = (activeScene == .neoKyoto) ? "NEO-KYOTO RAIN RTX" : "PORT ATRIUM RTX"
 
         scoreTitleLabel?.stringValue = isVietnamese
-            ? "KẾT QUẢ PORT ATRIUM RTX · \(modeName)"
-            : "PORT ATRIUM RTX SCORE · \(modeName)"
+            ? "KẾT QUẢ \(sceneTitle) · \(modeName)"
+            : "\(sceneTitle) SCORE · \(modeName)"
         scoreNumberLabel?.stringValue = "\(score.formatted()) pts"
         scoreStatsLabel?.stringValue = isVietnamese
             ? String(format: "FPS trung bình: %.1f FPS  ·  1%% Low: %.1f FPS  ·  Đỉnh: %.0f FPS\nĐộ trễ khung TB: %.2f ms  ·  Đỉnh dò tia: %.1f MRays/s\nGPU: %@  ·  %d tam giác BVH",
@@ -687,18 +703,14 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         scoreCompareBtn = nil
         statusLabel = nil
         hintLabel = nil
+        sceneSegment = nil
         modeSegment = nil
         rtToggleButton = nil
         benchButton = nil
         window = nil
         scaler = nil
-        blasList.removeAll()
-        tlasList.removeAll()
-        tlasScratches.removeAll()
-        tlasArgBufs.removeAll()
-        triNormalsBuf = nil
-        instBuffers.removeAll()
-        metaBuffers.removeAll()
+        neoKyotoRig = nil
+        atriumRig = nil
         lowColorTex = nil
         lowDepthTex = nil
         lowMotionTex = nil
@@ -706,7 +718,13 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         nativeColorTex = nil
         nativeDepthTex = nil
         nativeMotionTex = nil
-        rtPSO = nil
+        bloomTexA = nil
+        bloomTexB = nil
+        neoKyotoPSO = nil
+        atriumPSO = nil
+        bloomDownPSO = nil
+        bloomBlurHPSO = nil
+        bloomBlurVPSO = nil
         fallbackPSO = nil
         blitPSO = nil
         queue = nil
@@ -743,18 +761,25 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             rpd.fragmentFunction = baseLib.makeFunction(name: "blit_fs")
             rpd.colorAttachments[0].pixelFormat = .bgra8Unorm
             blitPSO = try dev.makeRenderPipelineState(descriptor: rpd)
+
+            // 3-pass separable quarter-res HDR Bloom pipeline
+            let bloomLib = try dev.makeLibrary(source: NeoKyotoSceneBuilder.bloomShadersMSL, options: nil)
+            if let fDown = bloomLib.makeFunction(name: "bloom_downsample"),
+               let fH = bloomLib.makeFunction(name: "bloom_blur_h"),
+               let fV = bloomLib.makeFunction(name: "bloom_blur_v") {
+                bloomDownPSO = try dev.makeComputePipelineState(function: fDown)
+                bloomBlurHPSO = try dev.makeComputePipelineState(function: fH)
+                bloomBlurVPSO = try dev.makeComputePipelineState(function: fV)
+            }
         } catch {
             lastErrorMessage = "Shader error: \(error.localizedDescription)"
             return false
         }
 
-        usingBVHRayTracing = false
         if dev.supportsRaytracing {
-            if setupRayTracingBVH(device: dev, queue: q) {
-                usingBVHRayTracing = true
-            }
+            setupRayTracingScenes(device: dev, queue: q)
         }
-        fputs("[NVControl-GPUDemo] device=\(dev.name) bvhRT=\(usingBVHRayTracing) tris=\(totalTriangles)\n", stderr)
+        fputs("[NVControl-GPUDemo] device=\(dev.name) neoKyotoRT=\(neoKyotoRig != nil && neoKyotoPSO != nil) neoTris=\(neoKyotoRig?.totalTriangles ?? 0) atriumRT=\(atriumRig != nil && atriumPSO != nil) atriumTris=\(atriumRig?.totalTriangles ?? 0)\n", stderr)
 
         if MTLFXTemporalScalerDescriptor.supportsDevice(dev) {
             let desc = MTLFXTemporalScalerDescriptor()
@@ -794,6 +819,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         nativeDepthTex = makeTex(.r32Float, Self.outW, Self.outH)
         nativeMotionTex = makeTex(.rg16Float, Self.outW, Self.outH)
 
+        bloomTexA = makeTex(.rgba16Float, Self.bloomW, Self.bloomH)
+        bloomTexB = makeTex(.rgba16Float, Self.bloomW, Self.bloomH)
+
         if let sc = scaler {
             sc.colorTexture = lowColorTex
             sc.depthTexture = lowDepthTex
@@ -806,40 +834,70 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         return lowColorTex != nil && dlssOutTex != nil && nativeColorTex != nil
     }
 
-    private func setupRayTracingBVH(device dev: MTLDevice, queue q: MTLCommandQueue) -> Bool {
+    private func setupRayTracingScenes(device dev: MTLDevice, queue q: MTLCommandQueue) {
+        // 1) Neo-Kyoto Rain RTX (AAA Cyberpunk Rainy Night Boulevard)
         do {
-            let rtLib = try dev.makeLibrary(source: Self.rtShaderMSL, options: nil)
-            guard let fn = rtLib.makeFunction(name: "trace_rt_atrium") else { return false }
-            rtPSO = try dev.makeComputePipelineState(function: fn)
+            let nkLib = try dev.makeLibrary(source: NeoKyotoSceneBuilder.rtShaderMSL, options: nil)
+            if let fn = nkLib.makeFunction(name: "trace_rt_neokyoto") {
+                neoKyotoPSO = try dev.makeComputePipelineState(function: fn)
+                let built = NeoKyotoSceneBuilder.buildMeshes()
+                neoKyotoRig = buildSceneBVHRig(
+                    device: dev,
+                    queue: q,
+                    blasMeshes: built.blasMeshes,
+                    instanceBlasIndices: built.instanceBlasIndices
+                )
+            }
         } catch {
-            fputs("[NVControl-GPUDemo] RT shader/PSO error: \(error.localizedDescription)\n", stderr)
-            return false
+            fputs("[NVControl-GPUDemo] Neo-Kyoto RT shader/PSO error: \(error.localizedDescription)\n", stderr)
         }
 
-        // 8 architectural & sculpture meshes for Port Atrium RTX (~4,000+ triangles)
-        let floorMesh = Self.makeFloorMesh(halfSize: 16.0)                         // 0: Wet Nero Marquina marble floor
-        let hallMesh = Self.makeAtriumArchitectureMesh()                           // 1: Colonnade, arches, sanctuary wall, stepped pedestal
-        let knotMesh = Self.makeTrefoilTorusKnotMesh(uSegs: 96, vSegs: 12)         // 2: 2,304-tri liquid-chrome trefoil sculpture
-        let outerRingMesh = Self.makeTorusRingMesh(majorR: 1.62, minorR: 0.048, uSegs: 48, vSegs: 8) // 3: Brushed gold outer astrolabe ring
-        let innerRingMesh = Self.makeTorusRingMesh(majorR: 1.30, minorR: 0.042, uSegs: 40, vSegs: 8) // 4: Titanium emerald inner ring
-        let glassOrbMesh1 = Self.makeIcosphereMesh(subdivisions: 2, radius: 0.44)  // 5: Refractive crystal glass orb #1
-        let glassOrbMesh2 = Self.makeIcosphereMesh(subdivisions: 2, radius: 0.36)  // 6: Refractive sapphire crystal orb #2
-        let lanternMesh = Self.makeIcosphereMesh(subdivisions: 1, radius: 0.16)    // 7: Glowing warm energy key-light orb
+        // 2) Port Atrium RTX (Marble Colonnade + Chrome Trefoil + Optical Glass)
+        do {
+            let atLib = try dev.makeLibrary(source: Self.rtShaderMSL, options: nil)
+            if let fn = atLib.makeFunction(name: "trace_rt_atrium") {
+                atriumPSO = try dev.makeComputePipelineState(function: fn)
+                let atriumMeshes: [RTMeshData] = [
+                    Self.makeFloorMesh(halfSize: 16.0),
+                    Self.makeAtriumArchitectureMesh(),
+                    Self.makeTrefoilTorusKnotMesh(uSegs: 96, vSegs: 12),
+                    Self.makeTorusRingMesh(majorR: 1.62, minorR: 0.048, uSegs: 48, vSegs: 8),
+                    Self.makeTorusRingMesh(majorR: 1.30, minorR: 0.042, uSegs: 40, vSegs: 8),
+                    Self.makeIcosphereMesh(subdivisions: 2, radius: 0.44),
+                    Self.makeIcosphereMesh(subdivisions: 2, radius: 0.36),
+                    Self.makeIcosphereMesh(subdivisions: 1, radius: 0.16)
+                ]
+                atriumRig = buildSceneBVHRig(
+                    device: dev,
+                    queue: q,
+                    blasMeshes: atriumMeshes,
+                    instanceBlasIndices: Array(0..<atriumMeshes.count)
+                )
+            }
+        } catch {
+            fputs("[NVControl-GPUDemo] Atrium RT shader/PSO error: \(error.localizedDescription)\n", stderr)
+        }
+    }
 
-        let meshes = [floorMesh, hallMesh, knotMesh, outerRingMesh, innerRingMesh, glassOrbMesh1, glassOrbMesh2, lanternMesh]
+    private func buildSceneBVHRig(
+        device dev: MTLDevice,
+        queue q: MTLCommandQueue,
+        blasMeshes: [RTMeshData],
+        instanceBlasIndices: [Int]
+    ) -> SceneBVHRig? {
         var allNormals: [TriVertexNormals] = []
-        var computedOffsets: [UInt32] = []
+        var blasTriOffsets: [UInt32] = []
         var builtBlases: [MTLAccelerationStructure] = []
         var blasDescs: [MTLPrimitiveAccelerationStructureDescriptor] = []
         var blasScratches: [MTLBuffer] = []
         var retainedVertexBufs: [MTLBuffer] = []
 
-        for mesh in meshes {
-            computedOffsets.append(UInt32(allNormals.count))
+        for mesh in blasMeshes {
+            blasTriOffsets.append(UInt32(allNormals.count))
             allNormals.append(contentsOf: mesh.normals)
             let vBytes = mesh.vertices.count * MemoryLayout<SIMD3<Float>>.stride
             guard let vb = dev.makeBuffer(bytes: mesh.vertices, length: vBytes, options: .storageModeShared) else {
-                return false
+                return nil
             }
             retainedVertexBufs.append(vb)
 
@@ -854,28 +912,28 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             let sizes = dev.accelerationStructureSizes(descriptor: primDesc)
             guard let blas = dev.makeAccelerationStructure(size: sizes.accelerationStructureSize),
                   let scratch = dev.makeBuffer(length: max(sizes.buildScratchBufferSize, 256), options: .storageModePrivate) else {
-                return false
+                return nil
             }
             builtBlases.append(blas)
             blasDescs.append(primDesc)
             blasScratches.append(scratch)
         }
 
-        totalTriangles = allNormals.count
-        instanceTriOffsets = computedOffsets
+        let instCount = instanceBlasIndices.count
+        let instTriOffsets = instanceBlasIndices.map { blasTriOffsets[$0] }
+        let instTotalTris = instanceBlasIndices.reduce(0) { $0 + blasMeshes[$1].normals.count }
+
         guard let normBuf = dev.makeBuffer(
             bytes: allNormals,
             length: allNormals.count * MemoryLayout<TriVertexNormals>.stride,
             options: .storageModeShared
         ) else {
-            return false
+            return nil
         }
-        triNormalsBuf = normBuf
-        blasList = builtBlases
 
         guard let bcb = q.makeCommandBuffer(),
               let bce = bcb.makeAccelerationStructureCommandEncoder() else {
-            return false
+            return nil
         }
         for i in 0..<builtBlases.count {
             bce.build(
@@ -889,24 +947,24 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         bcb.commit()
         bcb.waitUntilCompleted()
         _ = retainedVertexBufs.count
-        if bcb.error != nil { return false }
+        if bcb.error != nil { return nil }
 
         let instStride = MemoryLayout<MTLAccelerationStructureInstanceDescriptor>.stride
         let metaStride = MemoryLayout<InstanceMeta>.stride
-        instBuffers = (0..<Self.maxInFlight).compactMap { _ in
-            dev.makeBuffer(length: instStride * Self.instanceCount, options: .storageModeShared)
+        let instBufs = (0..<Self.maxInFlight).compactMap { _ in
+            dev.makeBuffer(length: instStride * instCount, options: .storageModeShared)
         }
-        metaBuffers = (0..<Self.maxInFlight).compactMap { _ in
-            dev.makeBuffer(length: metaStride * Self.instanceCount, options: .storageModeShared)
+        let metaBufs = (0..<Self.maxInFlight).compactMap { _ in
+            dev.makeBuffer(length: metaStride * instCount, options: .storageModeShared)
         }
-        guard instBuffers.count == Self.maxInFlight, metaBuffers.count == Self.maxInFlight else {
-            return false
+        guard instBufs.count == Self.maxInFlight, metaBufs.count == Self.maxInFlight else {
+            return nil
         }
 
         let tlasDesc = MTLInstanceAccelerationStructureDescriptor()
         tlasDesc.instancedAccelerationStructures = builtBlases
-        tlasDesc.instanceCount = Self.instanceCount
-        tlasDesc.instanceDescriptorBuffer = instBuffers[0]
+        tlasDesc.instanceCount = instCount
+        tlasDesc.instanceDescriptorBuffer = instBufs[0]
 
         let tSizes = dev.accelerationStructureSizes(descriptor: tlasDesc)
         var builtTlas: [MTLAccelerationStructure] = []
@@ -915,23 +973,55 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         for _ in 0..<Self.maxInFlight {
             guard let tlasObj = dev.makeAccelerationStructure(size: tSizes.accelerationStructureSize),
                   let tScratch = dev.makeBuffer(length: max(tSizes.buildScratchBufferSize, 256), options: .storageModePrivate) else {
-                return false
+                return nil
             }
             var rid = tlasObj.gpuResourceID
             guard let argBuf = dev.makeBuffer(bytes: &rid, length: MemoryLayout<MTLResourceID>.size, options: .storageModeShared) else {
-                return false
+                return nil
             }
             builtTlas.append(tlasObj)
             builtScratches.append(tScratch)
             builtArgs.append(argBuf)
         }
-        self.tlasList = builtTlas
-        self.tlasScratches = builtScratches
-        self.tlasArgBufs = builtArgs
-        return true
+
+        return SceneBVHRig(
+            instanceCount: instCount,
+            instanceBlasIndices: instanceBlasIndices,
+            instanceTriOffsets: instTriOffsets,
+            totalTriangles: instTotalTris,
+            blasList: builtBlases,
+            tlasList: builtTlas,
+            tlasScratches: builtScratches,
+            tlasArgBufs: builtArgs,
+            triNormalsBuf: normBuf,
+            instBuffers: instBufs,
+            metaBuffers: metaBufs
+        )
     }
 
     // MARK: - Animation, Cinematic Flythrough & Frame Loop
+
+    private func resetTemporalStateForActiveScene() {
+        let now = CACurrentMediaTime()
+        let t = Float(max(0, now - startTime))
+        if activeScene == .neoKyoto {
+            prevModels = NeoKyotoSceneBuilder.computeDynamicState(t: t).models
+            prevCamera = NeoKyotoSceneBuilder.computeCamera(
+                t: t,
+                benchmarkActive: benchmarkActive,
+                benchmarkDuration: Self.benchmarkDurationSec,
+                userOrbitActive: userOrbitActive,
+                userYaw: userYaw,
+                userPitch: userPitch,
+                userDistance: userDistance,
+                mode: mode
+            )
+        } else {
+            prevModels = computeAtriumInstanceModels(t: t)
+            prevCamera = computeAtriumCamera(t: t)
+        }
+        forceScalerReset = true
+    }
 
     private func startRenderLoop() {
         startTime = CACurrentMediaTime()
@@ -941,8 +1031,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         fpsFrames = 0
         raysAccum = 0
         frameIndex = 0
-        prevModels = computeInstanceModels(t: 0)
-        prevCamera = computeCamera(t: 0)
+        resetTemporalStateForActiveScene()
 
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120.0, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -951,41 +1040,30 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func computeKeyLightPos(t: Float) -> SIMD3<Float> {
+    private func computeAtriumKeyLightPos(t: Float) -> SIMD3<Float> {
         let a = t * 0.42
         return SIMD3<Float>(cos(a) * 2.55, 3.25 + sin(t * 0.85) * 0.32, 0.4 + sin(a) * 2.15)
     }
 
-    private func computeInstanceModels(t: Float) -> [simd_float4x4] {
+    private func computeAtriumInstanceModels(t: Float) -> [simd_float4x4] {
         let center = SIMD3<Float>(0.0, 1.58, 0.4)
-        // 0: Marble floor (static)
         let floorM = matrix_identity_float4x4
-        // 1: Atrium hall architecture + pedestal (static)
         let hallM = matrix_identity_float4x4
-        // 2: Liquid-chrome twisted trefoil sculpture
         let knotPos = center + SIMD3<Float>(0, sin(t * 1.15) * 0.08, 0)
-        let knotM = Self.makeTranslation(knotPos) * Self.makeRotationY(t * 0.45) * Self.makeRotationX(0.32 + sin(t * 0.55) * 0.14)
-        // 3: Outer brushed-gold astrolabe ring
-        let outerM = Self.makeTranslation(center) * Self.makeRotationY(t * 0.34) * Self.makeRotationX(0.65 + sin(t * 0.48) * 0.28) * Self.makeRotationZ(t * 0.25)
-        // 4: Inner titanium-emerald ring
-        let innerM = Self.makeTranslation(center) * Self.makeRotationY(-t * 0.52) * Self.makeRotationZ(1.05 + cos(t * 0.62) * 0.22) * Self.makeRotationX(t * 0.38)
-        // 5: Crystal glass orb #1 (orbits smoothly around the pedestal so refraction glides across columns & sculpture!)
+        let knotM = RTMath.makeTranslation(knotPos) * RTMath.makeRotationY(t * 0.45) * RTMath.makeRotationX(0.32 + sin(t * 0.55) * 0.14)
+        let outerM = RTMath.makeTranslation(center) * RTMath.makeRotationY(t * 0.34) * RTMath.makeRotationX(0.65 + sin(t * 0.48) * 0.28) * RTMath.makeRotationZ(t * 0.25)
+        let innerM = RTMath.makeTranslation(center) * RTMath.makeRotationY(-t * 0.52) * RTMath.makeRotationZ(1.05 + cos(t * 0.62) * 0.22) * RTMath.makeRotationX(t * 0.38)
         let a1 = t * 0.55
         let orb1Pos = SIMD3<Float>(cos(a1) * 2.18, 1.08 + sin(t * 1.35) * 0.20, 0.4 + sin(a1) * 1.85)
-        let orb1M = Self.makeTranslation(orb1Pos)
-        // 6: Sapphire crystal glass orb #2
+        let orb1M = RTMath.makeTranslation(orb1Pos)
         let a2 = t * 0.55 + Float.pi
         let orb2Pos = SIMD3<Float>(cos(a2) * 2.05, 1.82 + cos(t * 1.1) * 0.22, 0.4 + sin(a2) * 1.72)
-        let orb2M = Self.makeTranslation(orb2Pos)
-        // 7: Glowing warm energy lantern at key light position
-        let lanternM = Self.makeTranslation(computeKeyLightPos(t: t))
-
-        return [floorM, hallM, knotM, outerRingM(outerM), innerM, orb1M, orb2M, lanternM]
+        let orb2M = RTMath.makeTranslation(orb2Pos)
+        let lanternM = RTMath.makeTranslation(computeAtriumKeyLightPos(t: t))
+        return [floorM, hallM, knotM, outerM, innerM, orb1M, orb2M, lanternM]
     }
 
-    private func outerRingM(_ m: simd_float4x4) -> simd_float4x4 { m }
-
-    private func computeCamera(t: Float) -> CameraBasis {
+    private func computeAtriumCamera(t: Float) -> CameraBasis {
         let target = SIMD3<Float>(0.0, 1.48, 0.4)
         if userOrbitActive && !benchmarkActive && mode != .dlssSplit {
             let x = sin(userYaw) * cos(userPitch) * userDistance
@@ -994,7 +1072,6 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             return CameraBasis.lookAt(eye: SIMD3<Float>(x, y, z), target: target)
         }
 
-        // 3DMark-style sweeping cinematic flythrough through the colonnade & low over wet marble reflections!
         let u: Float = benchmarkActive ? (t / Float(Self.benchmarkDurationSec)) : (t * 0.068)
         let angle = sin(u * Float.pi * 2.0) * 0.88 + (benchmarkActive ? (u * 1.35 - 0.65) : 0.0)
         let radius: Float = 5.15 - 1.15 * sin(u * Float.pi * 2.0)
@@ -1069,12 +1146,44 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         let isNativeMode = (mode == .rtNative)
         let rW = isNativeMode ? Self.outW : Self.lowW
         let rH = isNativeMode ? Self.outH : Self.lowH
-        let jx: Float = isNativeMode ? 0.0 : (Self.halton((frameIndex % 16) + 1, base: 2) - 0.5)
-        let jy: Float = isNativeMode ? 0.0 : (Self.halton((frameIndex % 16) + 1, base: 3) - 0.5)
+        let jx: Float = isNativeMode ? 0.0 : (RTMath.halton((frameIndex % 16) + 1, base: 2) - 0.5)
+        let jy: Float = isNativeMode ? 0.0 : (RTMath.halton((frameIndex % 16) + 1, base: 3) - 0.5)
 
-        let curModels = computeInstanceModels(t: t)
-        let curCam = computeCamera(t: t)
-        let keyLight = computeKeyLightPos(t: t)
+        let curModels: [simd_float4x4]
+        let curCam: CameraBasis
+        let keyLight: SIMD3<Float>
+        let carLightA: SIMD4<Float>
+        let carLightB: SIMD4<Float>
+        let heroCarPos: SIMD4<Float>
+
+        if activeScene == .neoKyoto {
+            let dyn = NeoKyotoSceneBuilder.computeDynamicState(t: t)
+            curModels = dyn.models
+            curCam = NeoKyotoSceneBuilder.computeCamera(
+                t: t,
+                benchmarkActive: benchmarkActive,
+                benchmarkDuration: Self.benchmarkDurationSec,
+                userOrbitActive: userOrbitActive,
+                userYaw: userYaw,
+                userPitch: userPitch,
+                userDistance: userDistance,
+                mode: mode
+            )
+            keyLight = dyn.spinnerPos
+            carLightA = dyn.carLightA
+            carLightB = dyn.carLightB
+            heroCarPos = dyn.heroCarPos
+        } else {
+            curModels = computeAtriumInstanceModels(t: t)
+            curCam = computeAtriumCamera(t: t)
+            keyLight = computeAtriumKeyLightPos(t: t)
+            carLightA = .zero
+            carLightB = .zero
+            heroCarPos = .zero
+        }
+        if prevModels.count != curModels.count {
+            prevModels = curModels
+        }
         let splitX: Float = manualSplit ? manualSplitX : (0.5 + 0.34 * sin(t * 0.65))
 
         var uniforms = SceneUniforms(
@@ -1092,6 +1201,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             prevCamUp: SIMD4<Float>(prevCamera.up, 0.0),
             prevCamForward: SIMD4<Float>(prevCamera.forward, 0.0),
             keyLightPos: SIMD4<Float>(keyLight, 1.0),
+            carLightA: carLightA,
+            carLightB: carLightB,
+            heroCarPos: heroCarPos,
             viewMode: Int32(mode.rawValue),
             rtEffects: rtEffectsEnabled ? 1 : 0,
             splitX: splitX,
@@ -1102,27 +1214,27 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         let targetDepth = isNativeMode ? natDep : lowDep
         let targetMotion = isNativeMode ? natMot : lowMot
 
-        if usingBVHRayTracing,
-           let rtPipeline = rtPSO,
-           slot < tlasList.count,
-           slot < tlasScratches.count,
-           slot < tlasArgBufs.count,
-           let normBuf = triNormalsBuf {
-            let tlasObj = tlasList[slot]
-            let tScratch = tlasScratches[slot]
-            let argBuf = tlasArgBufs[slot]
+        if let rig = currentRig,
+           let rtPipeline = currentRTPSO,
+           slot < rig.tlasList.count,
+           slot < rig.tlasScratches.count,
+           slot < rig.tlasArgBufs.count {
+            let tlasObj = rig.tlasList[slot]
+            let tScratch = rig.tlasScratches[slot]
+            let argBuf = rig.tlasArgBufs[slot]
+            let instCount = rig.instanceCount
 
-            let instPtr = instBuffers[slot].contents().bindMemory(to: MTLAccelerationStructureInstanceDescriptor.self, capacity: Self.instanceCount)
-            let metaPtr = metaBuffers[slot].contents().bindMemory(to: InstanceMeta.self, capacity: Self.instanceCount)
+            let instPtr = rig.instBuffers[slot].contents().bindMemory(to: MTLAccelerationStructureInstanceDescriptor.self, capacity: instCount)
+            let metaPtr = rig.metaBuffers[slot].contents().bindMemory(to: InstanceMeta.self, capacity: instCount)
 
-            for i in 0..<Self.instanceCount {
+            for i in 0..<instCount {
                 let m = curModels[i]
                 var d = MTLAccelerationStructureInstanceDescriptor()
-                d.transformationMatrix = Self.packed4x3(from: m)
+                d.transformationMatrix = RTMath.packed4x3(from: m)
                 d.options = .opaque
                 d.mask = 0xff
                 d.intersectionFunctionTableOffset = 0
-                d.accelerationStructureIndex = UInt32(i)
+                d.accelerationStructureIndex = UInt32(rig.instanceBlasIndices[i])
                 instPtr[i] = d
 
                 let inv = m.inverse
@@ -1131,15 +1243,15 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
                     invCurModel: inv,
                     prevModel: prevModels[i],
                     normalMat: inv.transpose,
-                    triOffset: instanceTriOffsets[i],
+                    triOffset: rig.instanceTriOffsets[i],
                     materialId: UInt32(i)
                 )
             }
 
             let tlasDesc = MTLInstanceAccelerationStructureDescriptor()
-            tlasDesc.instancedAccelerationStructures = blasList
-            tlasDesc.instanceCount = Self.instanceCount
-            tlasDesc.instanceDescriptorBuffer = instBuffers[slot]
+            tlasDesc.instancedAccelerationStructures = rig.blasList
+            tlasDesc.instanceCount = instCount
+            tlasDesc.instanceDescriptorBuffer = rig.instBuffers[slot]
 
             if let bce = cb.makeAccelerationStructureCommandEncoder() {
                 bce.build(
@@ -1153,13 +1265,13 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
 
             if let ce = cb.makeComputeCommandEncoder() {
                 ce.setComputePipelineState(rtPipeline)
-                for b in blasList {
+                for b in rig.blasList {
                     ce.useResource(b, usage: .read)
                 }
                 ce.useResource(tlasObj, usage: .read)
                 ce.setBuffer(argBuf, offset: 0, index: 0)
-                ce.setBuffer(normBuf, offset: 0, index: 1)
-                ce.setBuffer(metaBuffers[slot], offset: 0, index: 2)
+                ce.setBuffer(rig.triNormalsBuf, offset: 0, index: 1)
+                ce.setBuffer(rig.metaBuffers[slot], offset: 0, index: 2)
                 ce.setBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 3)
                 ce.setTexture(targetColor, index: 0)
                 ce.setTexture(targetDepth, index: 1)
@@ -1184,10 +1296,40 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
 
         if !isNativeMode, mode != .rawLowRes, let sc = scaler {
-            sc.reset = (frameIndex == 0)
+            sc.reset = (frameIndex == 0) || forceScalerReset
+            forceScalerReset = false
             sc.jitterOffsetX = -jx
             sc.jitterOffsetY = -jy
             sc.encode(commandBuffer: cb)
+        }
+
+        let mainDisplayTex = isNativeMode ? natCol : dlssOut
+
+        // 3-pass quarter-res separable HDR Bloom for silky AAA neon glow halos!
+        if let bDown = bloomDownPSO,
+           let bH = bloomBlurHPSO,
+           let bV = bloomBlurVPSO,
+           let bA = bloomTexA,
+           let bB = bloomTexB,
+           let ce = cb.makeComputeCommandEncoder() {
+            let bloomGrid = MTLSize(width: Self.bloomW, height: Self.bloomH, depth: 1)
+            let tg = MTLSize(width: 16, height: 16, depth: 1)
+
+            ce.setComputePipelineState(bDown)
+            ce.setTexture(mainDisplayTex, index: 0)
+            ce.setTexture(bA, index: 1)
+            ce.dispatchThreads(bloomGrid, threadsPerThreadgroup: tg)
+
+            ce.setComputePipelineState(bH)
+            ce.setTexture(bA, index: 0)
+            ce.setTexture(bB, index: 1)
+            ce.dispatchThreads(bloomGrid, threadsPerThreadgroup: tg)
+
+            ce.setComputePipelineState(bV)
+            ce.setTexture(bB, index: 0)
+            ce.setTexture(bA, index: 1)
+            ce.dispatchThreads(bloomGrid, threadsPerThreadgroup: tg)
+            ce.endEncoding()
         }
 
         let rpd = MTLRenderPassDescriptor()
@@ -1196,8 +1338,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         rpd.colorAttachments[0].storeAction = .store
         if let re = cb.makeRenderCommandEncoder(descriptor: rpd) {
             re.setRenderPipelineState(blit)
-            re.setFragmentTexture(isNativeMode ? natCol : dlssOut, index: 0)
+            re.setFragmentTexture(mainDisplayTex, index: 0)
             re.setFragmentTexture(lowCol, index: 1)
+            re.setFragmentTexture(bloomTexA ?? mainDisplayTex, index: 2)
             re.setFragmentBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 0)
             re.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             re.endEncoding()
@@ -1211,7 +1354,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         prevTime = Double(t)
         frameIndex &+= 1
         fpsFrames += 1
-        let avgRaysPerPixel: Double = rtEffectsEnabled ? 3.8 : 1.0
+        let avgRaysPerPixel: Double = rtEffectsEnabled ? (activeScene == .neoKyoto ? 2.85 : 3.8) : 1.0
         raysAccum += Double(rW * rH) * avgRaysPerPixel
 
         let elapsed = now - fpsAccumStart
@@ -1222,7 +1365,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             if benchmarkActive && mrays > benchmarkPeakMrays {
                 benchmarkPeakMrays = mrays
             }
-            let resTag: String = isNativeMode ? "1440×810 Native" : "480×270 → 1440×810 (3×)"
+            let resTag: String = isNativeMode ? "1440×810 Native" : "640×360 → 1440×810 (2.25×)"
             let dlssTag: String = isNativeMode
                 ? (isVietnamese ? "DLSS Tắt" : "DLSS Off")
                 : scalerClassName
@@ -1237,104 +1380,22 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    // MARK: - Math & High-Poly Architectural / Sculpture Mesh Builders
+    // MARK: - Port Atrium RTX Mesh Builders
 
-    private static func halton(_ idx: UInt32, base: UInt32) -> Float {
-        var i = idx
-        var f: Float = 1.0
-        var r: Float = 0.0
-        while i > 0 {
-            f /= Float(base)
-            r += f * Float(i % base)
-            i /= base
+    private static func makeFloorMesh(halfSize s: Float) -> RTMeshData {
+        var m = RTMeshData()
+        let up = SIMD3<Float>(0, 1, 0)
+        m.addTri(SIMD3(-s, 0, -s), SIMD3(s, 0, -s), SIMD3(s, 0, s), up, up, up)
+        m.addTri(SIMD3(-s, 0, -s), SIMD3(s, 0, s), SIMD3(-s, 0, s), up, up, up)
+        return m
+    }
+
+    private static func makeAtriumArchitectureMesh() -> RTMeshData {
+        var m = RTMeshData()
+        func addCenterBox(_ center: SIMD3<Float>, _ h: SIMD3<Float>) {
+            m.addBox(min: center - h, max: center + h)
         }
-        return r
-    }
-
-    private static func makeTranslation(_ v: SIMD3<Float>) -> simd_float4x4 {
-        simd_float4x4(
-            SIMD4<Float>(1, 0, 0, 0),
-            SIMD4<Float>(0, 1, 0, 0),
-            SIMD4<Float>(0, 0, 1, 0),
-            SIMD4<Float>(v.x, v.y, v.z, 1)
-        )
-    }
-
-    private static func makeRotationX(_ a: Float) -> simd_float4x4 {
-        let c = cos(a), s = sin(a)
-        return simd_float4x4(
-            SIMD4<Float>(1, 0, 0, 0),
-            SIMD4<Float>(0, c, s, 0),
-            SIMD4<Float>(0, -s, c, 0),
-            SIMD4<Float>(0, 0, 0, 1)
-        )
-    }
-
-    private static func makeRotationY(_ a: Float) -> simd_float4x4 {
-        let c = cos(a), s = sin(a)
-        return simd_float4x4(
-            SIMD4<Float>(c, 0, -s, 0),
-            SIMD4<Float>(0, 1, 0, 0),
-            SIMD4<Float>(s, 0, c, 0),
-            SIMD4<Float>(0, 0, 0, 1)
-        )
-    }
-
-    private static func makeRotationZ(_ a: Float) -> simd_float4x4 {
-        let c = cos(a), s = sin(a)
-        return simd_float4x4(
-            SIMD4<Float>(c, s, 0, 0),
-            SIMD4<Float>(-s, c, 0, 0),
-            SIMD4<Float>(0, 0, 1, 0),
-            SIMD4<Float>(0, 0, 0, 1)
-        )
-    }
-
-    private static func packed4x3(from m: simd_float4x4) -> MTLPackedFloat4x3 {
-        MTLPackedFloat4x3(columns: (
-            MTLPackedFloat3Make(m.columns.0.x, m.columns.0.y, m.columns.0.z),
-            MTLPackedFloat3Make(m.columns.1.x, m.columns.1.y, m.columns.1.z),
-            MTLPackedFloat3Make(m.columns.2.x, m.columns.2.y, m.columns.2.z),
-            MTLPackedFloat3Make(m.columns.3.x, m.columns.3.y, m.columns.3.z)
-        ))
-    }
-
-    private struct MeshData {
-        var vertices: [SIMD3<Float>] = []
-        var normals: [TriVertexNormals] = []
-
-        mutating func addTri(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ na: SIMD3<Float>, _ nb: SIMD3<Float>, _ nc: SIMD3<Float>) {
-            vertices.append(contentsOf: [a, b, c])
-            normals.append(TriVertexNormals(n0: SIMD4(na, 0), n1: SIMD4(nb, 0), n2: SIMD4(nc, 0)))
-        }
-
-        mutating func addFlatQuad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>) {
-            let n = simd_normalize(simd_cross(b - a, c - a))
-            addTri(a, b, c, n, n, n)
-            addTri(a, c, d, n, n, n)
-        }
-
-        mutating func addBox(center: SIMD3<Float>, halfExtents h: SIMD3<Float>) {
-            let minP = center - h
-            let maxP = center + h
-            let p000 = SIMD3(minP.x, minP.y, minP.z)
-            let p100 = SIMD3(maxP.x, minP.y, minP.z)
-            let p110 = SIMD3(maxP.x, maxP.y, minP.z)
-            let p010 = SIMD3(minP.x, maxP.y, minP.z)
-            let p001 = SIMD3(minP.x, minP.y, maxP.z)
-            let p101 = SIMD3(maxP.x, minP.y, maxP.z)
-            let p111 = SIMD3(maxP.x, maxP.y, maxP.z)
-            let p011 = SIMD3(minP.x, maxP.y, maxP.z)
-
-            addFlatQuad(p001, p101, p111, p011) // +Z
-            addFlatQuad(p100, p000, p010, p110) // -Z
-            addFlatQuad(p011, p111, p110, p010) // +Y
-            addFlatQuad(p000, p100, p101, p001) // -Y
-            addFlatQuad(p101, p100, p110, p111) // +X
-            addFlatQuad(p000, p001, p011, p010) // -X
-        }
-
-        mutating func addCylinder(centerXZ: SIMD2<Float>, y0: Float, y1: Float, r0: Float, r1: Float, sides: Int, capTop: Bool) {
+        func addTaperCyl(_ cxz: SIMD2<Float>, _ y0: Float, _ y1: Float, _ r0: Float, _ r1: Float, _ sides: Int, capTop: Bool) {
             for i in 0..<sides {
                 let a0 = Float(i) / Float(sides) * 2.0 * Float.pi
                 let a1 = Float(i + 1) / Float(sides) * 2.0 * Float.pi
@@ -1342,74 +1403,50 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
                 let c1 = cos(a1), s1 = sin(a1)
                 let n0 = SIMD3<Float>(c0, 0, s0)
                 let n1 = SIMD3<Float>(c1, 0, s1)
-                let b0 = SIMD3<Float>(centerXZ.x + c0 * r0, y0, centerXZ.y + s0 * r0)
-                let b1 = SIMD3<Float>(centerXZ.x + c1 * r0, y0, centerXZ.y + s1 * r0)
-                let t0 = SIMD3<Float>(centerXZ.x + c0 * r1, y1, centerXZ.y + s0 * r1)
-                let t1 = SIMD3<Float>(centerXZ.x + c1 * r1, y1, centerXZ.y + s1 * r1)
-                addTri(b0, b1, t1, n0, n1, n1)
-                addTri(b0, t1, t0, n0, n1, n0)
+                let b0 = SIMD3<Float>(cxz.x + c0 * r0, y0, cxz.y + s0 * r0)
+                let b1 = SIMD3<Float>(cxz.x + c1 * r0, y0, cxz.y + s1 * r0)
+                let t0 = SIMD3<Float>(cxz.x + c0 * r1, y1, cxz.y + s0 * r1)
+                let t1 = SIMD3<Float>(cxz.x + c1 * r1, y1, cxz.y + s1 * r1)
+                m.addTri(b0, b1, t1, n0, n1, n1)
+                m.addTri(b0, t1, t0, n0, n1, n0)
                 if capTop {
-                    let topCenter = SIMD3<Float>(centerXZ.x, y1, centerXZ.y)
+                    let topCenter = SIMD3<Float>(cxz.x, y1, cxz.y)
                     let up = SIMD3<Float>(0, 1, 0)
-                    addTri(topCenter, t1, t0, up, up, up)
+                    m.addTri(topCenter, t1, t0, up, up, up)
                 }
             }
         }
-    }
 
-    private static func makeFloorMesh(halfSize s: Float) -> MeshData {
-        var m = MeshData()
-        let up = SIMD3<Float>(0, 1, 0)
-        m.addTri(SIMD3(-s, 0, -s), SIMD3(s, 0, -s), SIMD3(s, 0, s), up, up, up)
-        m.addTri(SIMD3(-s, 0, -s), SIMD3(s, 0, s), SIMD3(-s, 0, s), up, up, up)
-        return m
-    }
+        addTaperCyl(SIMD2(0, 0.4), 0.0, 0.14, 1.52, 1.44, 32, capTop: true)
+        addTaperCyl(SIMD2(0, 0.4), 0.14, 0.30, 1.12, 1.06, 32, capTop: true)
 
-    private static func makeAtriumArchitectureMesh() -> MeshData {
-        var m = MeshData()
-
-        // 1. Stepped circular dark-basalt hero pedestal at (0, 0, 0.4)
-        m.addCylinder(centerXZ: SIMD2(0, 0.4), y0: 0.0, y1: 0.14, r0: 1.52, r1: 1.44, sides: 32, capTop: true)
-        m.addCylinder(centerXZ: SIMD2(0, 0.4), y0: 0.14, y1: 0.30, r0: 1.12, r1: 1.06, sides: 32, capTop: true)
-
-        // 2. Six grand architectural fluted columns lining left & right gallery colonnades
         let colZ: [Float] = [-2.6, 0.4, 3.4]
         for z in colZ {
             for side in [-1.0 as Float, 1.0 as Float] {
                 let x = side * 3.85
-                // Plinth base + capital
-                m.addBox(center: SIMD3(x, 0.18, z), halfExtents: SIMD3(0.42, 0.18, 0.42))
-                m.addCylinder(centerXZ: SIMD2(x, z), y0: 0.36, y1: 4.65, r0: 0.29, r1: 0.25, sides: 14, capTop: false)
-                m.addBox(center: SIMD3(x, 4.78, z), halfExtents: SIMD3(0.44, 0.14, 0.44))
+                addCenterBox(SIMD3(x, 0.18, z), SIMD3(0.42, 0.18, 0.42))
+                addTaperCyl(SIMD2(x, z), 0.36, 4.65, 0.29, 0.25, 14, capTop: false)
+                addCenterBox(SIMD3(x, 4.78, z), SIMD3(0.44, 0.14, 0.44))
             }
-            // Overhead architectural transverse beam connecting left & right column
-            m.addBox(center: SIMD3(0.0, 5.05, z), halfExtents: SIMD3(4.35, 0.16, 0.24))
+            addCenterBox(SIMD3(0.0, 5.05, z), SIMD3(4.35, 0.16, 0.24))
         }
 
-        // 3. Longitudinal side cornice beams & skylight louvers
         for side in [-1.0 as Float, 1.0 as Float] {
-            m.addBox(center: SIMD3(side * 3.85, 5.05, 0.4), halfExtents: SIMD3(0.32, 0.18, 4.6))
-        }
-        // Subtle low side gallery curbs for richer floor reflections
-        for side in [-1.0 as Float, 1.0 as Float] {
-            m.addBox(center: SIMD3(side * 4.95, 0.55, 0.4), halfExtents: SIMD3(0.18, 0.55, 5.4))
+            addCenterBox(SIMD3(side * 3.85, 5.05, 0.4), SIMD3(0.32, 0.18, 4.6))
+            addCenterBox(SIMD3(side * 4.95, 0.55, 0.4), SIMD3(0.18, 0.55, 5.4))
         }
 
-        // 4. Grand sanctuary back architectural wall (z = 5.4) with framed glowing portal & vertical bronze fins
-        m.addBox(center: SIMD3(-3.3, 2.65, 5.5), halfExtents: SIMD3(1.9, 2.65, 0.22))
-        m.addBox(center: SIMD3(3.3, 2.65, 5.5), halfExtents: SIMD3(1.9, 2.65, 0.22))
-        m.addBox(center: SIMD3(0.0, 4.55, 5.5), halfExtents: SIMD3(1.5, 0.75, 0.22))
-        // Recessed glowing sanctuary portal slab behind the archway
-        m.addBox(center: SIMD3(0.0, 2.1, 6.15), halfExtents: SIMD3(1.55, 2.1, 0.12))
-        // Vertical sculptural fins flanking the portal
+        addCenterBox(SIMD3(-3.3, 2.65, 5.5), SIMD3(1.9, 2.65, 0.22))
+        addCenterBox(SIMD3(3.3, 2.65, 5.5), SIMD3(1.9, 2.65, 0.22))
+        addCenterBox(SIMD3(0.0, 4.55, 5.5), SIMD3(1.5, 0.75, 0.22))
+        addCenterBox(SIMD3(0.0, 2.1, 6.15), SIMD3(1.55, 2.1, 0.12))
         for finX in [-2.05, -1.65, 1.65, 2.05] as [Float] {
-            m.addBox(center: SIMD3(finX, 2.35, 5.20), halfExtents: SIMD3(0.07, 2.35, 0.26))
+            addCenterBox(SIMD3(finX, 2.35, 5.20), SIMD3(0.07, 2.35, 0.26))
         }
-
         return m
     }
 
-    private static func makeTrefoilTorusKnotMesh(uSegs: Int, vSegs: Int) -> MeshData {
+    private static func makeTrefoilTorusKnotMesh(uSegs: Int, vSegs: Int) -> RTMeshData {
         // Parametric (p=2, q=3) Trefoil Torus Knot — iconic 3DMark / gallery sculpture!
         func knotPoint(_ u: Float) -> SIMD3<Float> {
             let r = 0.56 + 0.24 * cos(3.0 * u)
@@ -1448,7 +1485,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             ringNorms.append(norms)
         }
 
-        var m = MeshData()
+        var m = RTMeshData()
         for i in 0..<uSegs {
             let iNext = (i + 1) % uSegs
             for j in 0..<vSegs {
@@ -1464,7 +1501,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         return m
     }
 
-    private static func makeTorusRingMesh(majorR: Float, minorR: Float, uSegs: Int, vSegs: Int) -> MeshData {
+    private static func makeTorusRingMesh(majorR: Float, minorR: Float, uSegs: Int, vSegs: Int) -> RTMeshData {
         var pts: [[SIMD3<Float>]] = []
         var norms: [[SIMD3<Float>]] = []
         for i in 0..<uSegs {
@@ -1484,7 +1521,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             norms.append(rn)
         }
 
-        var m = MeshData()
+        var m = RTMeshData()
         for i in 0..<uSegs {
             let iNext = (i + 1) % uSegs
             for j in 0..<vSegs {
@@ -1496,7 +1533,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         return m
     }
 
-    private static func makeIcosphereMesh(subdivisions: Int, radius: Float) -> MeshData {
+    private static func makeIcosphereMesh(subdivisions: Int, radius: Float) -> RTMeshData {
         let t: Float = (1.0 + sqrt(5.0)) * 0.5
         let baseVerts: [SIMD3<Float>] = [
             SIMD3(-1, t, 0), SIMD3(1, t, 0), SIMD3(-1, -t, 0), SIMD3(1, -t, 0),
@@ -1530,7 +1567,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             tris = next
         }
 
-        var m = MeshData()
+        var m = RTMeshData()
         for (a, b, c) in tris {
             m.addTri(a * radius, b * radius, c * radius, a, b, c)
         }
@@ -1580,6 +1617,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         float4 prevCamUp;
         float4 prevCamForward;
         float4 keyLightPos;
+        float4 carLightA;
+        float4 carLightB;
+        float4 heroCarPos;
         int viewMode;
         int rtEffects;
         float splitX;
@@ -1959,6 +1999,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         float4 prevCamUp;
         float4 prevCamForward;
         float4 keyLightPos;
+        float4 carLightA;
+        float4 carLightB;
+        float4 heroCarPos;
         int viewMode;
         int rtEffects;
         float splitX;
@@ -1990,15 +2033,11 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         return o;
     }
 
-    static float3 extractGlow(float3 c) {
-        float lum = dot(c, float3(0.2126f, 0.7152f, 0.0722f));
-        return c * max(lum - 0.85f, 0.0f) / max(lum, 1e-4f);
-    }
-
     fragment float4 blit_fs(
         VSOut in [[stage_in]],
         texture2d<half> mainTex [[texture(0)]],
         texture2d<half> lowTex [[texture(1)]],
+        texture2d<half> bloomTex [[texture(2)]],
         constant SceneUniforms &u [[buffer(0)]])
     {
         constexpr sampler sLin(filter::linear, address::clamp_to_edge);
@@ -2006,19 +2045,13 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
 
         float3 hiCol = float3(mainTex.sample(sLin, in.uv).rgb);
         float3 loCol = float3(lowTex.sample(sNear, in.uv).rgb);
+        float3 wideBloom = float3(bloomTex.sample(sLin, in.uv).rgb);
 
-        // Subtle cinematic HDR bloom around emissive portal, pedestal ring, lantern & chrome highlights
-        float2 texel = 1.0f / u.outSize;
-        float3 bloom = float3(0.0f);
-        const float2 offs[8] = {
-            float2(-3.0f, -1.5f), float2(3.0f, -1.5f), float2(-3.0f, 1.5f), float2(3.0f, 1.5f),
-            float2(0.0f, -4.5f), float2(0.0f, 4.5f), float2(-5.5f, 0.0f), float2(5.5f, 0.0f)
-        };
-        for (int k = 0; k < 8; k++) {
-            float3 s = float3(mainTex.sample(sLin, in.uv + offs[k] * texel).rgb);
-            bloom += extractGlow(s);
-        }
-        bloom *= (0.28f / 8.0f);
+        // Subtle anamorphic horizontal neon streak from the pre-blurred bloom map
+        float2 bOff = float2(14.0f / max(u.outSize.x, 1.0f), 0.0f);
+        float3 streak = (float3(bloomTex.sample(sLin, in.uv - bOff).rgb)
+                       + float3(bloomTex.sample(sLin, in.uv + bOff).rgb)) * 0.5f;
+        float3 bloom = wideBloom * 0.52f + streak * 0.16f;
 
         float3 col = hiCol + bloom;
         if (u.viewMode == 3) {

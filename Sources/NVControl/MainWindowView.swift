@@ -202,6 +202,57 @@ struct MainWindowView: View {
                     .fill(NVTheme.hairline)
                     .frame(height: 1)
 
+                if let release = viewModel.availableUpdate, !viewModel.updateBannerDismissed {
+                    HStack(spacing: 10) {
+                        Circle()
+                            .fill(NVTheme.accent)
+                            .frame(width: 7, height: 7)
+                        Text(l.t("Có bản cập nhật mới: NVControl v\(release.version.description)",
+                                 "Update available: NVControl v\(release.version.description)"))
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        Spacer()
+                        Button {
+                            viewModel.openUpdateReleaseNotes()
+                        } label: {
+                            Text(l.t("Xem thay đổi", "Release Notes"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(NVTheme.textSecondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            viewModel.openUpdateDownload()
+                        } label: {
+                            Text(release.dmgDownloadURL != nil
+                                 ? l.t("Tải bộ cài (.dmg)", "Download .dmg")
+                                 : l.t("Tải bản mới", "Download"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 4)
+                                .background(NVTheme.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            viewModel.updateBannerDismissed = true
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(NVTheme.textTertiary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 8)
+                    .background(NVTheme.surface)
+                    Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                }
+
                 if let msg = viewModel.bannerMessage {
                     HStack(spacing: 9) {
                         Image(systemName: viewModel.bannerIsError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")

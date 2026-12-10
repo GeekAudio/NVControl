@@ -161,6 +161,74 @@ struct SystemView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+
+                // Software Updates (Auto-Check + Manual Check + Direct .dmg download)
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(l.t("Cập nhật NVControl", "Software Updates"))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            StatusPill(text: "v\(viewModel.currentVersionString)", tone: .neutral)
+                            if let rel = viewModel.availableUpdate {
+                                StatusPill(text: l.t("Mới: v\(rel.version.description)", "New: v\(rel.version.description)"), tone: .positive)
+                            }
+                        }
+                        Text(viewModel.updateStatusMessage ?? l.t(
+                            "Tự kiểm tra GitHub Releases (xnpty/NVControl) mỗi 12 giờ khi mở app.",
+                            "Checks GitHub Releases (xnpty/NVControl) at most once every 12h on launch."
+                        ))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textSecondary)
+                    }
+                    Spacer()
+
+                    if viewModel.availableUpdate != nil {
+                        Button {
+                            viewModel.openUpdateDownload()
+                        } label: {
+                            Text(l.t("Tải .dmg", "Download .dmg"))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(NVTheme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    Button {
+                        Task { await viewModel.checkForUpdates(manual: true) }
+                    } label: {
+                        HStack(spacing: 5) {
+                            if viewModel.isCheckingUpdates {
+                                ProgressView().controlSize(.mini)
+                            }
+                            Text(l.t("Kiểm tra ngay", "Check Now"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(NVTheme.textPrimary)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(viewModel.isCheckingUpdates)
+
+                    Toggle("", isOn: Binding(
+                        get: { viewModel.autoCheckUpdates },
+                        set: { viewModel.autoCheckUpdates = $0 }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(NVTheme.accent)
+                    .help(l.t("Tự kiểm tra cập nhật khi mở NVControl", "Automatically check for updates on launch"))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
         }
     }

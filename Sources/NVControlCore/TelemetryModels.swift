@@ -17,16 +17,23 @@ public enum GpuArchitecture: String, Sendable {
 
     public static func detect(from name: String) -> GpuArchitecture {
         let u = name.uppercased()
-        if u.contains("5090") || u.contains("5080") || u.contains("5070") || u.contains("5060") || u.contains("5050") || u.contains("GB2") || u.contains("BLACKWELL") {
+        if u.contains("5090") || u.contains("5080") || u.contains("5070") || u.contains("5060") || u.contains("5050")
+            || u.contains("GB2") || u.contains("BLACKWELL") || u.contains("RTX PRO") {
             return .blackwell
         }
-        if u.contains("4090") || u.contains("4080") || u.contains("4070") || u.contains("4060") || u.contains("4050") || u.contains("AD1") || u.contains("ADA") {
+        if u.contains("4090") || u.contains("4080") || u.contains("4070") || u.contains("4060") || u.contains("4050")
+            || u.contains("AD1") || u.contains("ADA") || u.contains("L40") || u.contains("L4 ") {
             return .ada
         }
-        if u.contains("3090") || u.contains("3080") || u.contains("3070") || u.contains("3060") || u.contains("3050") || u.contains("GA1") || u.contains("AMPERE") || u.contains("A4000") || u.contains("A5000") || u.contains("A6000") {
+        if u.contains("3090") || u.contains("3080") || u.contains("3070") || u.contains("3060") || u.contains("3050")
+            || u.contains("GA1") || u.contains("AMPERE")
+            || u.contains("A1000") || u.contains("A2000") || u.contains("A3000") || u.contains("A4000")
+            || u.contains("A4500") || u.contains("A5000") || u.contains("A5500") || u.contains("A6000") {
             return .ampere
         }
-        if u.contains("2080") || u.contains("2070") || u.contains("2060") || u.contains("1660") || u.contains("1650") || u.contains("TU1") || u.contains("TURING") {
+        if u.contains("2080") || u.contains("2070") || u.contains("2060") || u.contains("1660") || u.contains("1650")
+            || u.contains("TU1") || u.contains("TURING") || u.contains("TITAN RTX") || u.contains("QUADRO RTX")
+            || u.contains("T400") || u.contains("T600") || u.contains("T1000") || u.contains("T2000") {
             return .turing
         }
         if u.contains("H100") || u.contains("H200") || u.contains("GH1") || u.contains("HOPPER") {

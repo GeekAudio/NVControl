@@ -260,4 +260,54 @@ final class NVControlCoreTests: XCTestCase {
         let malicious = #"{"schemaVersion":1,"exportedAt":"now","gpuName":"x","settings":{"fps-limit":"evil;rm -rf /"}}"#.data(using: .utf8)!
         XCTAssertThrowsError(try ConfigEngine.importProfileJSON(malicious))
     }
+
+    func testAppVersionParsingAndComparison() {
+        let v120 = AppVersion(parsing: "v1.2.0")
+        let v130 = AppVersion(parsing: "1.3.0")
+        let v1100 = AppVersion(parsing: "v1.10.0-rc1")
+        let v20 = AppVersion(parsing: "2.0")
+
+        XCTAssertEqual(v120?.description, "1.2.0")
+        XCTAssertEqual(v130?.description, "1.3.0")
+        XCTAssertEqual(v1100?.description, "1.10.0")
+        XCTAssertEqual(v20?.description, "2.0.0")
+
+        XCTAssertLessThan(v120!, v130!)
+        XCTAssertLessThan(v130!, v1100!)
+        XCTAssertLessThan(v1100!, v20!)
+        XCTAssertEqual(AppVersion(parsing: "v1.3.0"), AppVersion(parsing: "1.3"))
+        XCTAssertNil(AppVersion(parsing: "not-a-version"))
+        XCTAssertNil(AppVersion(parsing: "1.2.3.4"))
+    }
+
+    func testParseGitHubReleaseJSONPicksDmgOverZipAndRejectsUnsafeSchemes() throws {
+        let json = #"""
+        {
+          "tag_name": "v1.3.0",
+          "name": "NVControl v1.3.0",
+          "body": "Adds Neo-Kyoto RTX benchmark and DMG installer.",
+          "html_url": "https://github.com/xnpty/NVControl/releases/tag/v1.3.0",
+          "published_at": "2026-12-10T12:00:00Z",
+          "assets": [
+            {
+              "name": "NVControl-v1.3.0-macos-x86_64.zip",
+              "browser_download_url": "https://github.com/xnpty/NVControl/releases/download/v1.3.0/NVControl-v1.3.0-macos-x86_64.zip"
+            },
+            {
+              "name": "NVControl-v1.3.0-macos-x86_64.dmg",
+              "browser_download_url": "https://github.com/xnpty/NVControl/releases/download/v1.3.0/NVControl-v1.3.0-macos-x86_64.dmg"
+            }
+          ]
+        }
+        """#.data(using: .utf8)!
+
+        let info = try UpdateChecker.parseGitHubReleaseJSON(json)
+        XCTAssertEqual(info.version, AppVersion(major: 1, minor: 3, patch: 0))
+        XCTAssertEqual(info.dmgDownloadURL?.lastPathComponent, "NVControl-v1.3.0-macos-x86_64.dmg")
+        XCTAssertEqual(info.zipDownloadURL?.lastPathComponent, "NVControl-v1.3.0-macos-x86_64.zip")
+        XCTAssertEqual(info.preferredDownloadURL, info.dmgDownloadURL)
+
+        let unsafeScheme = #"{"tag_name":"v1.4.0","html_url":"javascript:alert(1)","assets":[]}"#.data(using: .utf8)!
+        XCTAssertThrowsError(try UpdateChecker.parseGitHubReleaseJSON(unsafeScheme))
+    }
 }

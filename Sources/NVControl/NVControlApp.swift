@@ -19,9 +19,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             let langIdx = CommandLine.arguments.firstIndex(of: "--lang")
             let langCode = langIdx.flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
             let isVI = (langCode ?? "vi") != "en"
+            let sceneIdx = CommandLine.arguments.firstIndex(of: "--scene")
+            let sceneArg = sceneIdx.flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
+            let scene: GPUDemoScene = (sceneArg == "atrium") ? .portAtrium : .neoKyoto
             let controller = GPUDemoWindowController()
             standaloneDemo = controller
-            controller.present(mode: mode, isVietnamese: isVI)
+            controller.present(mode: mode, scene: scene, isVietnamese: isVI)
             return
         }
 

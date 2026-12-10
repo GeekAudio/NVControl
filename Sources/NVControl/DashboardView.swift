@@ -163,11 +163,11 @@ struct DashboardView: View {
                 verticalDivider
 
                 let power = viewModel.smi.powerW ?? 0
-                let limit = max(viewModel.smi.powerLimitEnforcedW ?? 105.0, 30.0)
+                let limit = max(viewModel.smi.powerLimitEnforcedW ?? max(power, 100.0), 30.0)
                 RadialGaugeView(
                     title: l.t("Công suất điện", "Power Draw"),
                     valueText: viewModel.smi.powerW.map { String(format: "%.1f", $0) } ?? "—",
-                    unitText: String(format: "/ %.0f W", limit),
+                    unitText: viewModel.smi.powerLimitEnforcedW.map { String(format: "/ %.0f W", $0) } ?? "W",
                     subText: viewModel.smi.pstate.map { l.t("Trạng thái \($0)", "P-State \($0)") } ?? l.t("Điện năng tức thời", "Instant Power"),
                     progress: min(max(power / limit, 0), 1),
                     tint: Color.white.opacity(0.75)
