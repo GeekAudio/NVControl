@@ -2035,6 +2035,45 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         return o;
     }
 
+    static float blitHash21(float2 p) {
+        p = fract(p * float2(127.1f, 311.7f));
+        p += dot(p, p + 34.53f);
+        return fract(p.x * p.y);
+    }
+
+    // 3-depth-layer razor-sharp full-res post-DLSS cinema rain with randomized wind-slanted streaks & tapered heads
+    static float computeCinemaRainLayer(float2 px, float t, float cellW, float cellH, float speed, float streakLen, float halfW, float slant, float layerSeed) {
+        float2 rp = float2(px.x + px.y * slant, px.y);
+        float col = floor(rp.x / cellW);
+        float colHash1 = blitHash21(float2(col, layerSeed * 19.3f));
+        float colHash2 = blitHash21(float2(col + 31.7f, layerSeed * 7.1f));
+        float speedVar = mix(0.82f, 1.22f, colHash1);
+        float yScroll = rp.y - t * speed * speedVar + colHash2 * 2400.0f;
+        float row = floor(yScroll / cellH);
+
+        float dropSeed = blitHash21(float2(col * 1.13f, row + layerSeed * 137.0f));
+        if (dropSeed < 0.44f) return 0.0f;
+
+        float hX = blitHash21(float2(col + 13.0f, row * 2.3f + layerSeed));
+        float hY = blitHash21(float2(col + 57.0f, row * 3.7f + layerSeed));
+        float hL = blitHash21(float2(col + 89.0f, row * 1.9f + layerSeed));
+
+        float lx = rp.x - col * cellW;
+        float ly = yScroll - row * cellH;
+
+        float dropX = mix(0.14f, 0.86f, hX) * cellW;
+        float len = streakLen * mix(0.68f, 1.32f, hL);
+        float headY = mix(len + 4.0f, cellH - 4.0f, hY);
+        // dy = 0 at bright leading droplet head (bottom), dy = 1 at soft fading motion-blur tail (top)
+        float dy = (headY - ly) / max(len, 1.0f);
+        if (dy < 0.0f || dy > 1.0f) return 0.0f;
+
+        float curHalfW = halfW * mix(1.05f, 0.42f, dy);
+        float cross = smoothstep(curHalfW + 0.75f, 0.0f, abs(lx - dropX));
+        float tail = pow(1.0f - dy, 1.45f) * smoothstep(0.0f, 0.08f, dy);
+        return cross * tail * mix(0.65f, 1.15f, dropSeed);
+    }
+
     fragment float4 blit_fs(
         VSOut in [[stage_in]],
         texture2d<half> mainTex [[texture(0)]],
@@ -2055,11 +2094,25 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
                        + float3(bloomTex.sample(sLin, in.uv + bOff).rgb)) * 0.5f;
         float3 bloom = wideBloom * 0.52f + streak * 0.16f;
 
-        float3 col = hiCol + bloom;
+        // Post-DLSS full-resolution 1440x810 3-layer cinema rain for Neo-Kyoto (u.carLightA.w > 0.5)
+        float3 rainContrib = float3(0.0f);
+        if (u.carLightA.w > 0.5f) {
+            float2 px = in.uv * u.outSize;
+            float rFar  = computeCinemaRainLayer(px, u.time, 16.0f, 128.0f,  720.0f, 28.0f, 0.50f, 0.11f, 1.0f);
+            float rMid  = computeCinemaRainLayer(px, u.time, 28.0f, 205.0f, 1180.0f, 48.0f, 0.72f, 0.13f, 2.0f);
+            float rNear = computeCinemaRainLayer(px, u.time, 52.0f, 320.0f, 1840.0f, 82.0f, 0.98f, 0.15f, 3.0f);
+            float rainSum = rFar * 0.24f + rMid * 0.42f + rNear * 0.62f;
+            // Raindrops catch nearby streetlamp, headlight & neon illumination directly from bloomTex!
+            float3 rainLight = float3(0.36f, 0.44f, 0.54f) + wideBloom * 2.4f;
+            float bottomFade = smoothstep(1.02f, 0.80f, in.uv.y);
+            rainContrib = rainLight * rainSum * (0.62f + 0.38f * bottomFade);
+        }
+
+        float3 col = hiCol + bloom + rainContrib;
         if (u.viewMode == 3) {
             col = loCol;
         } else if (u.viewMode == 0) {
-            col = (in.uv.x < u.splitX) ? (hiCol + bloom) : loCol;
+            col = (in.uv.x < u.splitX) ? (hiCol + bloom + rainContrib) : (loCol + rainContrib * 0.55f);
             float line = smoothstep(0.0020f, 0.0004f, abs(in.uv.x - u.splitX));
             col = mix(col, float3(0.46f, 0.88f, 0.08f), line);
         }

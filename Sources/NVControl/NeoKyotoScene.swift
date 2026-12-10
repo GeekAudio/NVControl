@@ -979,8 +979,8 @@ enum NeoKyotoSceneBuilder {
                 float2 d = f - center;
                 float dist = length(d);
                 float radius = phase * 0.44f;
-                float ring = sin((dist - radius) * 34.0f) * exp(-abs(dist - radius) * 20.0f) * (1.0f - phase) * (1.0f - phase);
-                offset += (d / max(dist, 0.002f)) * ring * 0.024f;
+                float ring = sin((dist - radius) * 34.0f) * exp(-abs(dist - radius) * 18.0f) * (1.0f - phase) * (1.0f - phase);
+                offset += (d / max(dist, 0.002f)) * ring * 0.042f;
             }
         }
         // Octave 2: rotated offset layer so ripples never look grid-aligned
@@ -989,14 +989,14 @@ enum NeoKyotoSceneBuilder {
             float2 cell = floor(rot);
             float2 f = fract(rot) - 0.5f;
             float h = hash21(cell + 11.7f);
-            if (h > 0.48f) {
+            if (h > 0.44f) {
                 float phase = fract(t * (0.68f + 0.32f * h) + h * 13.7f);
                 float2 center = float2(hash21(cell + 29.5f) - 0.5f, hash21(cell + 61.9f) - 0.5f) * 0.50f;
                 float2 d = f - center;
                 float dist = length(d);
                 float radius = phase * 0.38f;
-                float ring = sin((dist - radius) * 40.0f) * exp(-abs(dist - radius) * 24.0f) * (1.0f - phase) * (1.0f - phase);
-                offset += (d / max(dist, 0.002f)) * ring * 0.016f;
+                float ring = sin((dist - radius) * 40.0f) * exp(-abs(dist - radius) * 22.0f) * (1.0f - phase) * (1.0f - phase);
+                offset += (d / max(dist, 0.002f)) * ring * 0.026f;
             }
         }
         return offset;
@@ -1442,30 +1442,12 @@ enum NeoKyotoSceneBuilder {
             vol += float3(0.85f, 1.15f, 1.55f) * exp(-dB * 1.45f) * 0.32f;
         }
 
-        // 3) Subtle overhead skybridge atmospheric mist
+        // 3) Subtle overhead skybridge atmospheric mist (falling rain streaks are rendered at full 1440x810 post-DLSS!)
         {
             float3 relS = spinnerPos - ro;
             float projS = clamp(dot(relS, rd), 0.0f, hitDist);
             float dS = length((ro + rd * projS) - spinnerPos);
             vol += float3(0.16f, 0.68f, 0.92f) * exp(-dS * 0.55f) * 0.12f;
-        }
-
-        // 4) Photorealistic backlit fine night drizzle ONLY catching bright streetlamp & headlight beams!
-        // Zero thick 2D grid stripes across dark areas — natural depth-faded fine specular mist.
-        float lightEnergy = clamp(dot(vol, float3(0.33f)) * 2.2f, 0.0f, 1.0f);
-        if (lightEnergy > 0.05f && hitDist > 2.2f) {
-            float2 p1 = float2(uv.x * 210.0f + uv.y * 14.0f, uv.y * 16.0f - t * 6.8f);
-            float c1 = floor(p1.x);
-            float jitterX = (hash21(float2(c1, 7.13f)) - 0.5f) * 0.65f;
-            float r1 = floor(p1.y + hash21(float2(c1, 19.7f)) * 13.0f);
-            float seed = hash21(float2(c1, r1));
-            if (seed > 0.86f) {
-                float2 f = fract(p1);
-                float thinX = smoothstep(0.065f, 0.008f, abs(f.x - (0.5f + jitterX * 0.4f)));
-                float fadeY = smoothstep(0.05f, 0.45f, f.y) * smoothstep(0.95f, 0.55f, f.y);
-                float depthMask = smoothstep(2.2f, 10.0f, hitDist);
-                vol += float3(0.72f, 0.82f, 0.94f) * (thinX * fadeY * lightEnergy * depthMask * 0.14f);
-            }
         }
 
         return vol;
