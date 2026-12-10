@@ -15,12 +15,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         NSApp.appearance = NSAppearance(named: .darkAqua)
 
         if isDemoOnlyProcess {
-            let mode: GPUDemoMode = CommandLine.arguments.contains("--demo-rt") ? .rtNative : .dlssSplit
+            let mode: GPUDemoMode
+            if CommandLine.arguments.contains("--demo-rt") {
+                mode = .rtNative
+            } else if CommandLine.arguments.contains("--demo-rtdlss") {
+                mode = .rtDlss
+            } else {
+                mode = .dlssSplit
+            }
             let langIdx = CommandLine.arguments.firstIndex(of: "--lang")
             let langCode = langIdx.flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
             let isVI = (langCode ?? "vi") != "en"
             let controller = GPUDemoWindowController()
             standaloneDemo = controller
+
+            if let dumpIdx = CommandLine.arguments.firstIndex(of: "--dump-frames"),
+               CommandLine.arguments.indices.contains(dumpIdx + 1) {
+                let outDir = CommandLine.arguments[dumpIdx + 1]
+                let ok = controller.renderHeadlessDumps(mode: mode, outputDir: outDir)
+                exit(ok ? 0 : 1)
+            }
+
             controller.present(mode: mode, isVietnamese: isVI)
             return
         }

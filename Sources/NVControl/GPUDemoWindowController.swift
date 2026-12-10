@@ -1,9 +1,11 @@
 import AppKit
+import ImageIO
 import Metal
 import MetalFX
 import NVControlCore
 import QuartzCore
 import SwiftUI
+import UniformTypeIdentifiers
 import simd
 
 private struct SceneBVHRig {
@@ -212,7 +214,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     // Metal / Ray Tracing / PBR Textures / Bloom / DLSS state
     private var device: MTLDevice?
     private var queue: MTLCommandQueue?
-    private var speedwayPSO: MTLComputePipelineState?
+    private var horizonPSO: MTLComputePipelineState?
     private var fallbackPSO: MTLComputePipelineState?
     private var bloomDownPSO: MTLComputePipelineState?
     private var bloomBlurHPSO: MTLComputePipelineState?
@@ -221,7 +223,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private var scaler: MTLFXTemporalScaler?
     private var scalerClassName: String = "Unavailable"
 
-    private var speedwayRig: SceneBVHRig?
+    private var horizonRig: SceneBVHRig?
     private var helmetUVBuf: MTLBuffer?
     private var helmetAlbedoTex: MTLTexture?
     private var helmetMRTex: MTLTexture?
@@ -250,11 +252,11 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private var lastErrorMessage: String?
 
     private var usingBVHRayTracing: Bool {
-        speedwayRig != nil && speedwayPSO != nil
+        horizonRig != nil && horizonPSO != nil
     }
 
     private var totalTriangles: Int {
-        speedwayRig?.totalTriangles ?? 0
+        horizonRig?.totalTriangles ?? 0
     }
 
     func present(mode initialMode: GPUDemoMode, isVietnamese: Bool) {
@@ -304,6 +306,109 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     func updateLanguage(isVietnamese: Bool) {
         self.isVietnamese = isVietnamese
         updateLocalizedChrome()
+    }
+
+    /// Headless visual verification helper: renders 4 converged cinema cuts through the exact live
+    /// RTX Metal BVH + DLSS 4 + Bloom + ACES Blit pipeline and writes PNG screenshots to `outputDir`.
+    func renderHeadlessDumps(mode dumpMode: GPUDemoMode, outputDir: String) -> Bool {
+        self.mode = dumpMode
+        self.rtEffectsEnabled = true
+        self.manualSplit = true
+        self.manualSplitX = 0.52
+        self.userOrbitActive = false
+        self.benchmarkActive = false
+        self.stressTestActive = false
+        guard setupMetalPipeline(),
+              let dev = device,
+              let q = queue else {
+            return false
+        }
+
+        let td = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .bgra8Unorm,
+            width: Self.outW,
+            height: Self.outH,
+            mipmapped: false
+        )
+        td.storageMode = .managed
+        td.usage = [.renderTarget, .shaderRead]
+        guard let outTex = dev.makeTexture(descriptor: td) else { return false }
+
+        try? FileManager.default.createDirectory(atPath: outputDir, withIntermediateDirectories: true)
+        let samples: [(String, Float)] = [
+            ("cut0_corridor.png", 1.8),
+            ("cut1_iondrive.png", 7.2),
+            ("cut2_pbr_artifacts.png", 12.1),
+            ("cut3_reverse.png", 17.4)
+        ]
+
+        var allOk = true
+        for (filename, targetT) in samples {
+            // Warm up 10 frames so NVIDIA DLSS 4 temporal accumulation & motion vectors converge!
+            lastCameraCut = -1
+            forceScalerReset = true
+            frameIndex = 0
+            for step in 0..<10 {
+                let t = max(0.05, targetT - Float(9 - step) * 0.0166)
+                guard let cb = q.makeCommandBuffer() else { return false }
+                encodePipelineFrame(cb: cb, drawableTex: outTex, t: t, pt: max(0.0, t - 0.0166), splitX: 0.52)
+                if step == 9, let be = cb.makeBlitCommandEncoder() {
+                    be.synchronize(resource: outTex)
+                    be.endEncoding()
+                }
+                cb.commit()
+                cb.waitUntilCompleted()
+                if cb.error != nil {
+                    fputs("[NVControl-GPUDemo] dump commandBuffer error: \(cb.error!.localizedDescription)\n", stderr)
+                    allOk = false
+                }
+            }
+            let outPath = (outputDir as NSString).appendingPathComponent(filename)
+            if !writeBGRA8TexturePNG(outTex, to: outPath) {
+                allOk = false
+            } else {
+                fputs("[NVControl-GPUDemo] dumped \(outPath)\n", stderr)
+            }
+        }
+        teardown()
+        return allOk
+    }
+
+    private func writeBGRA8TexturePNG(_ tex: MTLTexture, to path: String) -> Bool {
+        let w = tex.width
+        let h = tex.height
+        let bpr = w * 4
+        var bgra = [UInt8](repeating: 0, count: h * bpr)
+        tex.getBytes(&bgra, bytesPerRow: bpr, from: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0)
+        // Convert BGRA -> RGBA for CGImage
+        var i = 0
+        while i + 3 < bgra.count {
+            let b = bgra[i]
+            bgra[i] = bgra[i + 2]
+            bgra[i + 2] = b
+            bgra[i + 3] = 255
+            i += 4
+        }
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let provider = CGDataProvider(data: Data(bgra) as CFData),
+              let cgImg = CGImage(
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bitsPerPixel: 32,
+                bytesPerRow: bpr,
+                space: cs,
+                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                provider: provider,
+                decode: nil,
+                shouldInterpolate: false,
+                intent: .defaultIntent
+              ),
+              let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, UTType.png.identifier as CFString, 1, nil) else {
+            return false
+        }
+        CGImageDestinationAddImage(dest, cgImg, nil)
+        return CGImageDestinationFinalize(dest)
     }
 
     // MARK: - Window & Pro 3DMark Benchmark Chrome
@@ -485,7 +590,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     }
 
     private func updateLocalizedChrome() {
-        window?.title = "NVControl — Speedway Garage RTX · NVIDIA DLSS 4 & Metal BVH Ray Tracing"
+        window?.title = "NVControl — Port Horizon RTX · NVIDIA DLSS 4 & Metal BVH Ray Tracing"
         rtToggleButton?.title = "GGX RT + RTAO"
 
         if benchmarkActive && !stressTestActive {
@@ -512,8 +617,8 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private func updateHintLine() {
         let rtTag = usingBVHRayTracing
             ? (isVietnamese
-                ? "Speedway Garage BVH (\(totalTriangles.formatted()) tris · Ferrari 458 + Concept + DamagedHelmet PBR + Rồng Stanford)"
-                : "Speedway Garage BVH (\(totalTriangles.formatted()) tris · Ferrari 458 + Concept + PBR Helmet + Dragon)")
+                ? "Port Horizon BVH (\(totalTriangles.formatted()) tris · Space Ship Hallway + Primary Ion Drive + DamagedHelmet PBR + Rồng Chrome)"
+                : "Port Horizon BVH (\(totalTriangles.formatted()) tris · Space Ship Hallway + Primary Ion Drive + PBR Helmet + Chrome Dragon)")
             : (isVietnamese ? "Chế độ dự phòng" : "Fallback mode")
 
         if benchmarkActive {
@@ -683,7 +788,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         let iso = ISO8601DateFormatter().string(from: Date())
         let report = BenchmarkRunReport(
             timestamp: iso,
-            sceneTitle: "Speedway Garage RTX",
+            sceneTitle: "Port Horizon RTX",
             modeTitle: modeName,
             isNativeRT: mode == .rtNative,
             isStressTest: wasStressTest,
@@ -738,7 +843,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         stressButton = nil
         window = nil
         scaler = nil
-        speedwayRig = nil
+        horizonRig = nil
         helmetUVBuf = nil
         helmetAlbedoTex = nil
         helmetMRTex = nil
@@ -752,7 +857,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         nativeMotionTex = nil
         bloomTexA = nil
         bloomTexB = nil
-        speedwayPSO = nil
+        horizonPSO = nil
         bloomDownPSO = nil
         bloomBlurHPSO = nil
         bloomBlurVPSO = nil
@@ -808,9 +913,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
 
         if dev.supportsRaytracing {
-            setupSpeedwayRayTracing(device: dev, queue: q)
+            setupPortHorizonRayTracing(device: dev, queue: q)
         }
-        fputs("[NVControl-GPUDemo] device=\(dev.name) speedwayRT=\(usingBVHRayTracing) tris=\(totalTriangles)\n", stderr)
+        fputs("[NVControl-GPUDemo] device=\(dev.name) portHorizonRT=\(usingBVHRayTracing) tris=\(totalTriangles)\n", stderr)
 
         if MTLFXTemporalScalerDescriptor.supportsDevice(dev) {
             let desc = MTLFXTemporalScalerDescriptor()
@@ -865,25 +970,25 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         return lowColorTex != nil && dlssOutTex != nil && nativeColorTex != nil
     }
 
-    private func setupSpeedwayRayTracing(device dev: MTLDevice, queue q: MTLCommandQueue) {
+    private func setupPortHorizonRayTracing(device dev: MTLDevice, queue q: MTLCommandQueue) {
         helmetUVBuf = NVMeshLoader.loadBundledUVBuffer(named: "damaged_helmet_uv", device: dev)
         helmetAlbedoTex = NVMeshLoader.loadBundledTexture(filename: "helmet_albedo.jpg", srgb: true, device: dev, fallbackRGBA: [180, 180, 180, 255])
         helmetMRTex = NVMeshLoader.loadBundledTexture(filename: "helmet_mr.jpg", srgb: false, device: dev, fallbackRGBA: [0, 128, 180, 255])
         helmetEmissiveTex = NVMeshLoader.loadBundledTexture(filename: "helmet_emissive.jpg", srgb: true, device: dev, fallbackRGBA: [0, 0, 0, 255])
 
         do {
-            let swLib = try dev.makeLibrary(source: SpeedwayGarageSceneBuilder.rtShaderMSL, options: nil)
-            guard let fn = swLib.makeFunction(name: "trace_rt_speedway") else { return }
-            speedwayPSO = try dev.makeComputePipelineState(function: fn)
+            let phLib = try dev.makeLibrary(source: PortHorizonSceneBuilder.rtShaderMSL, options: nil)
+            guard let fn = phLib.makeFunction(name: "trace_rt_horizon") else { return }
+            horizonPSO = try dev.makeComputePipelineState(function: fn)
         } catch {
-            fputs("[NVControl-GPUDemo] Speedway RT shader/PSO error: \(error.localizedDescription)\n", stderr)
+            fputs("[NVControl-GPUDemo] Port Horizon RT shader/PSO error: \(error.localizedDescription)\n", stderr)
             return
         }
 
-        // Release ~20MB temporary BLAS staging vertex buffers immediately inside autoreleasepool!
+        // Release temporary BLAS staging vertex buffers immediately inside autoreleasepool!
         autoreleasepool {
-            let built = SpeedwayGarageSceneBuilder.buildMeshes()
-            speedwayRig = buildSceneBVHRig(
+            let built = PortHorizonSceneBuilder.buildMeshes()
+            horizonRig = buildSceneBVHRig(
                 device: dev,
                 queue: q,
                 blasMeshes: built.blasMeshes,
@@ -1017,8 +1122,8 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private func resetTemporalState() {
         let now = CACurrentMediaTime()
         let t = Float(max(0, now - startTime))
-        prevModels = SpeedwayGarageSceneBuilder.computeDynamicState(t: t).models
-        let res = SpeedwayGarageSceneBuilder.computeCamera(
+        prevModels = PortHorizonSceneBuilder.computeDynamicState(t: t).models
+        let res = PortHorizonSceneBuilder.computeCamera(
             t: t,
             benchmarkDuration: Self.benchmarkDurationSec,
             benchmarkActive: benchmarkActive,
@@ -1063,14 +1168,10 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
               win.occlusionState.contains(.visible),
               let view = metalView,
               let q = queue,
-              let blit = blitPSO,
-              let lowCol = lowColorTex,
-              let lowDep = lowDepthTex,
-              let lowMot = lowMotionTex,
-              let dlssOut = dlssOutTex,
-              let natCol = nativeColorTex,
-              let natDep = nativeDepthTex,
-              let natMot = nativeMotionTex else {
+              blitPSO != nil,
+              lowColorTex != nil,
+              dlssOutTex != nil,
+              nativeColorTex != nil else {
             return
         }
 
@@ -1134,6 +1235,70 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
 
         let pt = Float(prevTime)
+        let splitX: Float = manualSplit ? manualSplitX : (0.5 + 0.34 * sin(t * 0.65))
+        let isNativeMode = (mode == .rtNative)
+        let rW = isNativeMode ? Self.outW : Self.lowW
+        let rH = isNativeMode ? Self.outH : Self.lowH
+
+        encodePipelineFrame(cb: cb, drawableTex: drawable.texture, t: t, pt: pt, splitX: splitX)
+
+        cb.present(drawable)
+        cb.commit()
+
+        prevTime = Double(t)
+        fpsFrames += 1
+        let avgRaysPerPixel: Double = rtEffectsEnabled ? 3.85 : 1.0
+        raysAccum += Double(rW * rH) * avgRaysPerPixel
+
+        let elapsed = now - fpsAccumStart
+        if elapsed >= 0.30 {
+            let fps = Double(fpsFrames) / elapsed
+            let avgMs = 1000.0 / max(fps, 0.1)
+            recentFpsWindow = fps
+            recentFrameMsWindow = avgMs
+            let mrays = (raysAccum / elapsed) / 1_000_000.0
+            if benchmarkActive && mrays > benchmarkPeakMrays {
+                benchmarkPeakMrays = mrays
+            }
+            let resTag: String = isNativeMode ? "1440×810 Native" : "640×360 → 1440×810 (2.25×)"
+            let dlssTag: String = isNativeMode
+                ? (isVietnamese ? "DLSS Tắt" : "DLSS Off")
+                : scalerClassName
+            let benchCountdown: String
+            if benchmarkActive && stressTestActive {
+                let stabTxt: String
+                if stressLoopAvgFpsList.count >= 2, let hi = stressLoopAvgFpsList.max(), let lo = stressLoopAvgFpsList.min(), hi > 0 {
+                    stabTxt = String(format: " · %.1f%%", min(100.0, (lo / hi) * 100.0))
+                } else {
+                    stabTxt = ""
+                }
+                benchCountdown = "  ·  STRESS \(min(stressLoopIndex + 1, Self.stressTargetLoops))/\(Self.stressTargetLoops)\(stabTxt)"
+            } else if benchmarkActive {
+                let cutTag = lastCameraCut >= 0 ? " Cut \(lastCameraCut + 1)/4" : ""
+                benchCountdown = String(format: "  ·  BENCH %.1fs%@", max(0, Self.benchmarkDurationSec - (now - benchmarkStartTime)), cutTag)
+            } else {
+                benchCountdown = ""
+            }
+            statusLabel?.stringValue = String(format: "%@  ·  BVH RT %.1f MRays/s  ·  %.0f FPS  ·  %@%@", dlssTag, mrays, fps, resTag, benchCountdown)
+            hudOverlay?.update(fps: fps, frameMs: avgMs, mrays: mrays, backend: dlssTag, detail: resTag)
+            fpsFrames = 0
+            raysAccum = 0
+            fpsAccumStart = now
+        }
+    }
+
+    private func encodePipelineFrame(cb: MTLCommandBuffer, drawableTex: MTLTexture, t: Float, pt: Float, splitX: Float) {
+        guard let blit = blitPSO,
+              let lowCol = lowColorTex,
+              let lowDep = lowDepthTex,
+              let lowMot = lowMotionTex,
+              let dlssOut = dlssOutTex,
+              let natCol = nativeColorTex,
+              let natDep = nativeDepthTex,
+              let natMot = nativeMotionTex else {
+            return
+        }
+
         let slot = ringIndex % Self.maxInFlight
         ringIndex += 1
 
@@ -1143,9 +1308,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         let jx: Float = isNativeMode ? 0.0 : (RTMath.halton((frameIndex % 16) + 1, base: 2) - 0.5)
         let jy: Float = isNativeMode ? 0.0 : (RTMath.halton((frameIndex % 16) + 1, base: 3) - 0.5)
 
-        let dyn = SpeedwayGarageSceneBuilder.computeDynamicState(t: t)
+        let dyn = PortHorizonSceneBuilder.computeDynamicState(t: t)
         let curModels = dyn.models
-        let camRes = SpeedwayGarageSceneBuilder.computeCamera(
+        let camRes = PortHorizonSceneBuilder.computeCamera(
             t: t,
             benchmarkDuration: Self.benchmarkDurationSec,
             benchmarkActive: benchmarkActive,
@@ -1164,7 +1329,6 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         if prevModels.count != curModels.count {
             prevModels = curModels
         }
-        let splitX: Float = manualSplit ? manualSplitX : (0.5 + 0.34 * sin(t * 0.65))
 
         var uniforms = SceneUniforms(
             time: t,
@@ -1180,10 +1344,10 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             prevCamRight: SIMD4<Float>(prevCamera.right, 0.0),
             prevCamUp: SIMD4<Float>(prevCamera.up, 0.0),
             prevCamForward: SIMD4<Float>(prevCamera.forward, 0.0),
-            keyLightPos: SIMD4<Float>(dyn.gantryLightPos, 1.0),
+            keyLightPos: SIMD4<Float>(dyn.keyLightPos, 1.0),
             carLightA: .zero,
             carLightB: .zero,
-            heroCarPos: dyn.heroCarPos,
+            heroCarPos: dyn.reactorPos,
             viewMode: Int32(mode.rawValue),
             rtEffects: rtEffectsEnabled ? 1 : 0,
             splitX: splitX,
@@ -1194,8 +1358,8 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         let targetDepth = isNativeMode ? natDep : lowDep
         let targetMotion = isNativeMode ? natMot : lowMot
 
-        if let rig = speedwayRig,
-           let rtPipeline = speedwayPSO,
+        if let rig = horizonRig,
+           let rtPipeline = horizonPSO,
            let uvBuf = helmetUVBuf,
            slot < rig.tlasList.count,
            slot < rig.tlasScratches.count,
@@ -1317,7 +1481,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
 
         let rpd = MTLRenderPassDescriptor()
-        rpd.colorAttachments[0].texture = drawable.texture
+        rpd.colorAttachments[0].texture = drawableTex
         rpd.colorAttachments[0].loadAction = .dontCare
         rpd.colorAttachments[0].storeAction = .store
         if let re = cb.makeRenderCommandEncoder(descriptor: rpd) {
@@ -1330,52 +1494,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             re.endEncoding()
         }
 
-        cb.present(drawable)
-        cb.commit()
-
         prevModels = curModels
         prevCamera = curCam
-        prevTime = Double(t)
         frameIndex &+= 1
-        fpsFrames += 1
-        let avgRaysPerPixel: Double = rtEffectsEnabled ? 3.85 : 1.0
-        raysAccum += Double(rW * rH) * avgRaysPerPixel
-
-        let elapsed = now - fpsAccumStart
-        if elapsed >= 0.30 {
-            let fps = Double(fpsFrames) / elapsed
-            let avgMs = 1000.0 / max(fps, 0.1)
-            recentFpsWindow = fps
-            recentFrameMsWindow = avgMs
-            let mrays = (raysAccum / elapsed) / 1_000_000.0
-            if benchmarkActive && mrays > benchmarkPeakMrays {
-                benchmarkPeakMrays = mrays
-            }
-            let resTag: String = isNativeMode ? "1440×810 Native" : "640×360 → 1440×810 (2.25×)"
-            let dlssTag: String = isNativeMode
-                ? (isVietnamese ? "DLSS Tắt" : "DLSS Off")
-                : scalerClassName
-            let benchCountdown: String
-            if benchmarkActive && stressTestActive {
-                let stabTxt: String
-                if stressLoopAvgFpsList.count >= 2, let hi = stressLoopAvgFpsList.max(), let lo = stressLoopAvgFpsList.min(), hi > 0 {
-                    stabTxt = String(format: " · %.1f%%", min(100.0, (lo / hi) * 100.0))
-                } else {
-                    stabTxt = ""
-                }
-                benchCountdown = "  ·  STRESS \(min(stressLoopIndex + 1, Self.stressTargetLoops))/\(Self.stressTargetLoops)\(stabTxt)"
-            } else if benchmarkActive {
-                let cutTag = lastCameraCut >= 0 ? " Cut \(lastCameraCut + 1)/4" : ""
-                benchCountdown = String(format: "  ·  BENCH %.1fs%@", max(0, Self.benchmarkDurationSec - (now - benchmarkStartTime)), cutTag)
-            } else {
-                benchCountdown = ""
-            }
-            statusLabel?.stringValue = String(format: "%@  ·  BVH RT %.1f MRays/s  ·  %.0f FPS  ·  %@%@", dlssTag, mrays, fps, resTag, benchCountdown)
-            hudOverlay?.update(fps: fps, frameMs: avgMs, mrays: mrays, backend: dlssTag, detail: resTag)
-            fpsFrames = 0
-            raysAccum = 0
-            fpsAccumStart = now
-        }
     }
 
     // MARK: - Presentation & ACES Filmic Tone-Mapping Shaders

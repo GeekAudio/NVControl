@@ -190,6 +190,25 @@ enum RTMath {
         )
     }
 
+    static func makeRotationZ(_ a: Float) -> simd_float4x4 {
+        let c = cos(a), s = sin(a)
+        return simd_float4x4(
+            SIMD4<Float>(c, s, 0, 0),
+            SIMD4<Float>(-s, c, 0, 0),
+            SIMD4<Float>(0, 0, 1, 0),
+            SIMD4<Float>(0, 0, 0, 1)
+        )
+    }
+
+    static func makeScale(_ s: Float) -> simd_float4x4 {
+        simd_float4x4(
+            SIMD4<Float>(s, 0, 0, 0),
+            SIMD4<Float>(0, s, 0, 0),
+            SIMD4<Float>(0, 0, s, 0),
+            SIMD4<Float>(0, 0, 0, 1)
+        )
+    }
+
     static func packed4x3(from m: simd_float4x4) -> MTLPackedFloat4x3 {
         MTLPackedFloat4x3(columns: (
             MTLPackedFloat3Make(m.columns.0.x, m.columns.0.y, m.columns.0.z),

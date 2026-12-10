@@ -5,7 +5,7 @@
 <h1 align="center">NVControl</h1>
 
 <p align="center">
-  <strong>Native macOS Control Panel, Menu Bar GPU Monitor &amp; Dual-Scene RTX (DLSS 4 + Metal BVH Ray Tracing) Benchmark</strong><br/>
+  <strong>Native macOS Control Panel, Menu Bar GPU Monitor &amp; 3DMark-Class RTX (DLSS 4 + Metal BVH Ray Tracing) Benchmark</strong><br/>
   for NVIDIA GPUs running on <a href="https://github.com/HighDelay/nvidia-macos-driver-nvk">nvidia-macos-driver-nvk</a>
 </p>
 
@@ -29,11 +29,11 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 - Zero-overhead native `sysctl` monitoring for **NVRM Wired RAM** (`debug.nvrm_sys_wired_pages` / peak / cap / refused), **NVRMFB Mapped VRAM**, compositor display flip latency, Surface GPU timeouts, Notebook TGP Boost state, and macOS Swap.
 - Adaptive background polling (`0.0%` idle CPU; pauses completely when hidden in *Icon Only* mode), 4 Menu Bar readout modes, **Launch at Login** (`SMAppService`), and built-in **GitHub Release Auto-Check Updates**.
 
-### Built-in **Speedway Garage RTX** Benchmark Suite (3DMark-Class · DLSS 4 + Metal BVH Ray Tracing)
+### Built-in **Port Horizon RTX** Benchmark Suite (3DMark Port Royal–Class · DLSS 4 + Metal BVH Ray Tracing)
 - One-click **Test DLSS 4** and **Test Ray Tracing** buttons right inside NVControl (runs in an isolated `--demo-only` child process so closing the benchmark window returns 100% of NGX DLSS + BVH + PBR textures + VRAM + GPU threads back to macOS immediately).
-- **Speedway Garage RTX *(New in v1.4.0)*:** Industrial cyber-racing showroom built on **514,000+ real Metal BVH triangles** with **Cook-Torrance GGX PBR BRDF**, dual-layer clearcoat, roughness-guided glossy RT reflections, and **2-ray Soft Area Shadows + RTAO contact shadows**:
-  - Real **242k-triangle Ferrari 458 Italia** on an illuminated hydraulic turntable + **165k-triangle Khronos Concept Hypercar** + **15k-triangle Khronos DamagedHelmet with real 1024×1024 Albedo/MetallicRoughness/Emissive PBR textures** + **91k-triangle liquid-chrome Stanford Dragon**, lit by a moving overhead gantry spotlight and golden-hour skylight shafts.
-  - **4 Choreographed Cinema Camera Cuts** (20s Graphics Benchmark) with automatic DLSS history reset on cuts + **3-pass separable quarter-res HDR Bloom**.
+- **Port Horizon RTX *(New in v1.4.0)*:** Sci-fi starship reactor hall inspired by **3DMark Port Royal**, built on **212,000+ real artist-sculpted Metal BVH triangles** with **Cook-Torrance GGX PBR BRDF**, dual-layer clearcoat, translucent deep-space viewport glass, roughness-guided glossy RT reflections, and **2-ray Soft Area Shadows + RTAO contact shadows**:
+  - Real **53k-triangle Space Ship Hallway** (mirror-gloss dark floor deck, machined steel vents, ceramic-white sci-fi ribs, glowing cyan conduits, deep-space nebula viewport windows) + **52k-triangle 4-part counter-rotating Primary Ion Drive plasma reactor** (animated live via Metal TLAS refit) + **15k-triangle Khronos DamagedHelmet with real 1024×1024 Albedo/MetallicRoughness/Emissive PBR textures** + **91k-triangle liquid mirror-chrome Stanford Dragon**.
+  - **4 Choreographed Cinema Camera Cuts** (20s Graphics Benchmark) with automatic DLSS history reset on cuts + **3-pass separable quarter-res HDR Bloom** & anamorphic flare.
   - **3DMark-Style Pro Result Dashboard & 20-Loop Stress Test:** Synchronized real-time monitoring graphs (**FPS, GPU Temperature °C, Graphics Clock MHz, Power Draw W**), Graphics Score, 1% Low / 0.1% Low, Peak MRays/s, **DLSS vs Native Speedup Ratio**, **20-Loop Thermal Stability Verdict (`PASSED ≥ 97.0%`)**, and `.json` result export.
 
 ### Instant No-Reboot Controls
@@ -86,7 +86,7 @@ Turing (RTX 20 / GTX 16), Ampere (RTX 30), Ada Lovelace (RTX 40), Hopper, and Bl
 
 ## 3D Model Credits
 
-See [CREDITS.md](CREDITS.md) for full CC BY 4.0 / open-source 3D asset attributions (Ferrari 458 Italia, Khronos CarConcept, Khronos DamagedHelmet, Stanford Dragon).
+See [CREDITS.md](CREDITS.md) for full CC BY 4.0 / open-source 3D asset attributions (Space Ship Hallway, Primary Ion Drive, Khronos DamagedHelmet, Stanford Dragon).
 
 ## License
 
