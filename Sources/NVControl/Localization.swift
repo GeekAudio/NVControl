@@ -114,6 +114,7 @@ struct L10n: Sendable {
         case "color-compression": return "Nén màu & độ sâu VRAM (DCC)"
         case "gpu-boost": return "Chính sách tăng xung GPU (NVRM_610_BOOST)"
         case "vram-headroom": return "VRAM dự phòng cho WindowServer"
+        case "surfin-stage-batch": return "Gom batch tải lên IOSurface (v3.4+)"
         case "vram-spill": return "Tràn VRAM sang System RAM (NVK_VRAM_SPILL)"
         case "nvk-zcull": return "Loại bỏ chiều sâu phần cứng ZCULL"
         case "nvk-depth-compr": return "Nén Depth / Stencil trên VRAM"
@@ -124,6 +125,7 @@ struct L10n: Sendable {
         case "dlss-rr": return "DLSS Ray Reconstruction"
         case "dlss-fg": return "DLSS Frame Generation"
         case "hwrt": return "Ray Tracing phần cứng (RT Cores)"
+        case "nvk-hwrt-query": return "Truy vấn Ray Tracing phần cứng NVK (v3.4+)"
         case "ws-rt-gate": return "Ngưỡng VRAM mở khóa menu Ray Tracing"
         case "nvenc-hevc-444": return "Mã hóa phần cứng HEVC 4:4:4 & 10-bit"
         case "local-map-sysmem": return "Đặt Shader & Descriptor lên BAR1 VRAM"
@@ -176,6 +178,7 @@ struct L10n: Sendable {
         case "color-compression": return "Bật nén không mất dữ liệu cho render target, MSAA và depth (WindowServer tự bỏ qua an toàn)."
         case "gpu-boost": return "Chọn chế độ đẩy xung GPU: 'Chỉ ứng dụng' giúp WindowServer không giữ xung cao gây nóng máy."
         case "vram-headroom": return "Dung lượng VRAM giữ trống cho macOS WindowServer & xuất hình khi game dùng gần đầy VRAM."
+        case "surfin-stage-batch": return "Gom các lượt tải lên IOSurface theo batch để tăng tốc WindowServer, video và ứng dụng Metal (v3.4+)."
         case "vram-spill": return "Cho phép đẩy bớt dữ liệu VRAM sang RAM hệ thống thay vì báo hết bộ nhớ (hữu ích cho card 6–8 GB)."
         case "nvk-zcull": return "Dùng khối ZCULL loại bỏ sớm pixel bị che khuất từ thông số NVRM."
         case "nvk-depth-compr": return "Bật nén không mất dữ liệu cho depth/stencil (D32F, D24S8, D16, S8) trong NVK."
@@ -186,6 +189,7 @@ struct L10n: Sendable {
         case "dlss-rr": return "Bật khử nhiễu AI cho cảnh dò tia Ray Tracing khi game và NGX hỗ trợ."
         case "dlss-fg": return "Bật tạo khung hình bằng Optical Flow (DLSS Frame Generation)."
         case "hwrt": return "Bật tăng tốc Ray Tracing bằng nhân RT phần cứng cho các profile hỗ trợ (vd: Cyberpunk 2077)."
+        case "nvk-hwrt-query": return "Bật tăng tốc phần cứng cho ray query ngay trong driver Vulkan NVK (v3.4+)."
         case "ws-rt-gate": return "Mức working-set tối thiểu báo về cho game để mở khóa tùy chọn Ray Tracing trong menu game."
         case "nvenc-hevc-444": return "Mở profile mã hóa phần cứng HEVC Main 4:4:4 và 4:4:4 10-bit trong VideoToolbox."
         case "local-map-sysmem": return "Đặt shader heap & descriptor lên BAR1 VRAM cho ứng dụng; máy Small-BAR tự rơi về RAM an toàn."
@@ -229,6 +233,8 @@ struct L10n: Sendable {
             return "Hoạt động trên Ampere, Ada và Blackwell; tự động bỏ qua an toàn trên Turing và Hopper."
         case "dlss-fg":
             return "Chỉ hoạt động trên GPU Ada (RTX 40) và Blackwell (RTX 50) có phần cứng Optical Flow."
+        case "nvk-hwrt-query":
+            return "Dùng nhân TTU phần cứng trên Ada / Blackwell trong NVK (v3.4+); tự động bỏ qua an toàn trên driver cũ."
         default:
             return note
         }

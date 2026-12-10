@@ -333,4 +333,23 @@ final class NVControlCoreTests: XCTestCase {
             }
         }
     }
+
+    func testUpstreamV34ControlsAndPrezeroTelemetry() throws {
+        XCTAssertTrue(SystemAccess.allowedLiveSysctls.contains("debug.nvrmfb_vram_prezero"))
+
+        let surfin = try XCTUnwrap(DriverCatalog.byId["surfin-stage-batch"])
+        XCTAssertEqual(surfin.key, "NVMTL_SURFIN_STAGE_BATCH")
+        XCTAssertEqual(try ConfigEngine.normalize(surfin, rawValue: "1"), "1")
+
+        let hwrtQuery = try XCTUnwrap(DriverCatalog.byId["nvk-hwrt-query"])
+        XCTAssertEqual(hwrtQuery.key, "NVK_HWRT_QUERY")
+        XCTAssertEqual(try ConfigEngine.normalize(hwrtQuery, rawValue: "1"), "1")
+
+        var k = KernelTelemetry()
+        k.vramPrezeroHits = 190
+        k.vramPrezeroMisses = 10
+        k.vramPrezeroPoolBytes = 52 * 1024 * 1024
+        XCTAssertEqual(k.vramPrezeroHitRatePct, 95.0, accuracy: 0.01)
+        XCTAssertEqual(k.vramPrezeroPoolMiB, 52.0, accuracy: 0.01)
+    }
 }

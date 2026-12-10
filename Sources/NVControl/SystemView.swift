@@ -142,7 +142,7 @@ struct SystemView: View {
                         Text(l.t("Chu kỳ cập nhật cảm biến (Tự tiết kiệm nền)", "Telemetry Poll Rate (Adaptive)"))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(NVTheme.textPrimary)
-                        Text(l.t("Tự động giãn gấp đôi chu kỳ khi thu nhỏ cửa sổ và dừng hẳn khi không hiển thị số.", "Automatically halves poll rate in background and pauses when hidden with Icon Only."))
+                        Text(l.t("Tự giãn chu kỳ khi ẩn cửa sổ; chọn 'Chỉ khi mở' hoặc 'Chỉ icon' để ngừng hẳn nvmtl-smi khi chơi game.", "Halves poll rate in background; choose 'On Demand' or 'Icon' for zero nvmtl-smi overhead while gaming."))
                             .font(.system(size: 11.5))
                             .foregroundStyle(NVTheme.textSecondary)
                     }
@@ -151,7 +151,8 @@ struct SystemView: View {
                         options: [
                             (TelemetryPollMode.fast.rawValue, l.t("Nhanh (2s)", "Fast (2s)")),
                             (TelemetryPollMode.balanced.rawValue, l.t("Cân bằng (4s)", "Balanced (4s)")),
-                            (TelemetryPollMode.eco.rawValue, l.t("Tiết kiệm (8s)", "Eco (8s)"))
+                            (TelemetryPollMode.eco.rawValue, l.t("Tiết kiệm (8s)", "Eco (8s)")),
+                            (TelemetryPollMode.onDemand.rawValue, l.t("Chỉ khi mở", "On Demand"))
                         ],
                         selection: Binding(
                             get: { viewModel.pollMode.rawValue },

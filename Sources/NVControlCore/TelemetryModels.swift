@@ -111,6 +111,9 @@ public struct KernelTelemetry: Equatable, Sendable {
     public var flipCount: UInt64 = 0
     public var flipUsSum: UInt64 = 0
     public var flipUsMax: UInt64 = 0
+    public var vramPrezeroHits: UInt64 = 0
+    public var vramPrezeroMisses: UInt64 = 0
+    public var vramPrezeroPoolBytes: UInt64 = 0
     public var swapUsedMB: Double = 0
     public var swapTotalMB: Double = 0
     public var tgpPresent: Bool = false
@@ -126,6 +129,11 @@ public struct KernelTelemetry: Equatable, Sendable {
     public var vramMappedMiB: Double { Double(vramMappedBytes) / (1024.0 * 1024.0) }
     public var vramBudgetMiB: Double { Double(vramBudgetBytes) / (1024.0 * 1024.0) }
     public var avgFlipUs: Double { flipCount > 0 ? Double(flipUsSum) / Double(flipCount) : 0 }
+    public var vramPrezeroPoolMiB: Double { Double(vramPrezeroPoolBytes) / (1024.0 * 1024.0) }
+    public var vramPrezeroHitRatePct: Double {
+        let total = vramPrezeroHits + vramPrezeroMisses
+        return total > 0 ? (Double(vramPrezeroHits) / Double(total)) * 100.0 : 0
+    }
 }
 
 public struct LoadedKextInfo: Identifiable, Equatable, Sendable {

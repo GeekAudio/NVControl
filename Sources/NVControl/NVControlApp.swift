@@ -142,6 +142,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         viewModel.isMainWindowVisible = true
     }
 
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        guard let window = mainWindow else { return }
+        viewModel.isMainWindowVisible = window.isVisible && !window.isMiniaturized && window.occlusionState.contains(.visible)
+    }
+
     func popoverWillShow(_ notification: Notification) {
         viewModel.isPopoverVisible = true
     }

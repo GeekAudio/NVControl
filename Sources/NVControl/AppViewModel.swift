@@ -47,6 +47,7 @@ enum TelemetryPollMode: String, CaseIterable, Identifiable {
     case fast
     case balanced
     case eco
+    case onDemand
 
     var id: String { rawValue }
 
@@ -55,6 +56,7 @@ enum TelemetryPollMode: String, CaseIterable, Identifiable {
         case .fast: return 1.5
         case .balanced: return 2.5
         case .eco: return 5.0
+        case .onDemand: return 2.5
         }
     }
 
@@ -63,6 +65,7 @@ enum TelemetryPollMode: String, CaseIterable, Identifiable {
         case .fast: return 2.0
         case .balanced: return 4.0
         case .eco: return 8.0
+        case .onDemand: return 4.0
         }
     }
 }
@@ -96,15 +99,31 @@ final class AppViewModel {
     }
 
     var pollMode: TelemetryPollMode {
-        didSet { UserDefaults.standard.set(pollMode.rawValue, forKey: Self.pollModeKey) }
+        didSet {
+            UserDefaults.standard.set(pollMode.rawValue, forKey: Self.pollModeKey)
+            pushMenuBarUpdateIfNeeded()
+            if shouldPollTelemetry {
+                startPolling()
+            } else {
+                stop()
+            }
+        }
     }
 
     var isMainWindowVisible: Bool = true {
-        didSet { updatePollingActivity() }
+        didSet {
+            guard isMainWindowVisible != oldValue else { return }
+            pushMenuBarUpdateIfNeeded()
+            updatePollingActivity()
+        }
     }
 
     var isPopoverVisible: Bool = false {
-        didSet { updatePollingActivity() }
+        didSet {
+            guard isPopoverVisible != oldValue else { return }
+            pushMenuBarUpdateIfNeeded()
+            updatePollingActivity()
+        }
     }
 
     var showMenuBarTemp: Bool {
@@ -206,7 +225,8 @@ final class AppViewModel {
     }
 
     var shouldPollTelemetry: Bool {
-        isActivelyDisplayed || menuBarMode != .iconOnly
+        if isActivelyDisplayed { return true }
+        return menuBarMode != .iconOnly && pollMode != .onDemand
     }
 
     var presets: [PerformancePreset] {
@@ -242,6 +262,9 @@ final class AppViewModel {
     }
 
     var menuBarLabel: String {
+        if !shouldPollTelemetry {
+            return ""
+        }
         switch menuBarMode {
         case .iconOnly:
             return ""
@@ -358,7 +381,7 @@ final class AppViewModel {
             stop()
             return
         }
-        if telemetryTask == nil || smiTask == nil {
+        if telemetryTask == nil || (smiPath != nil && smiTask == nil) {
             startPolling()
         }
     }
@@ -385,19 +408,23 @@ final class AppViewModel {
             }
         }
 
-        smiTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                let snap = await SystemAccess.pollSmi(smiPath: self.smiPath, gpuIndex: 0)
-                if snap.available, self.smi != snap {
-                    self.smi = snap
+        if smiPath != nil {
+            smiTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    guard let self else { return }
+                    let snap = await SystemAccess.pollSmi(smiPath: self.smiPath, gpuIndex: 0)
+                    if snap.available, self.smi != snap {
+                        self.smi = snap
+                    }
+                    self.pushMenuBarUpdateIfNeeded()
+                    let interval = self.isActivelyDisplayed
+                        ? self.pollMode.activeSmiSeconds
+                        : max(self.pollMode.activeSmiSeconds * 2.0, 6.0)
+                    try? await Task.sleep(for: .seconds(interval))
                 }
-                self.pushMenuBarUpdateIfNeeded()
-                let interval = self.isActivelyDisplayed
-                    ? self.pollMode.activeSmiSeconds
-                    : max(self.pollMode.activeSmiSeconds * 2.0, 6.0)
-                try? await Task.sleep(for: .seconds(interval))
             }
+        } else {
+            smiTask = nil
         }
     }
 

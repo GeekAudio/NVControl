@@ -56,7 +56,7 @@ struct DashboardView: View {
                                 )
                             }
                             if let nvrm = viewModel.loadedKexts.first(where: { $0.bundleId == "com.nullmoth.NVRM" }) {
-                                heroSpec("NVRM \(nvrm.uuid.prefix(8))")
+                                heroSpec("NVRM v\(nvrm.version) · \(nvrm.uuid.prefix(8))")
                             }
                         }
                     }
@@ -81,7 +81,7 @@ struct DashboardView: View {
                         .help(healthTooltip)
                         Text(viewModel.smi.available
                              ? l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
-                             : (viewModel.smiPath == nil ? l.t("Chưa có nvmtl-smi", "nvmtl-smi missing") : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")))
+                             : (viewModel.smiPath == nil ? l.t("Chế độ kernel sysctl (không có nvmtl-smi)", "Kernel sysctl mode (no nvmtl-smi)") : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")))
                             .font(.system(size: 10.5))
                             .foregroundStyle(NVTheme.textTertiary)
                     }

@@ -18,12 +18,20 @@ public struct LiveKernelControls: Equatable, Sendable {
     public var flipInterval: Int32?
     public var iopAsync: Int32?
     public var surfaceGpuOn: Int32?
+    public var vramPrezero: Int32?
 
-    public init(tgpEnable: Int32? = nil, flipInterval: Int32? = nil, iopAsync: Int32? = nil, surfaceGpuOn: Int32? = nil) {
+    public init(
+        tgpEnable: Int32? = nil,
+        flipInterval: Int32? = nil,
+        iopAsync: Int32? = nil,
+        surfaceGpuOn: Int32? = nil,
+        vramPrezero: Int32? = nil
+    ) {
         self.tgpEnable = tgpEnable
         self.flipInterval = flipInterval
         self.iopAsync = iopAsync
         self.surfaceGpuOn = surfaceGpuOn
+        self.vramPrezero = vramPrezero
     }
 }
 
@@ -91,6 +99,9 @@ public enum SystemAccess {
         t.flipCount = readSysctlUInt64("debug.nvrmfb_flip_n") ?? 0
         t.flipUsSum = readSysctlUInt64("debug.nvrmfb_flip_us_sum") ?? 0
         t.flipUsMax = readSysctlUInt64("debug.nvrmfb_flip_us_max") ?? 0
+        t.vramPrezeroHits = readSysctlUInt64("debug.nvrmfb_vram_prezero_hits") ?? 0
+        t.vramPrezeroMisses = readSysctlUInt64("debug.nvrmfb_vram_prezero_misses") ?? 0
+        t.vramPrezeroPoolBytes = readSysctlUInt64("debug.nvrmfb_vram_prezero_pool_bytes") ?? 0
 
         if let tgpState = readSysctlInt32("debug.nvrm_tgp_state") {
             t.tgpPresent = true
@@ -112,15 +123,25 @@ public enum SystemAccess {
         "debug.nvrm_tgp_enable",
         "debug.nvrmfb_flip_interval",
         "debug.nvaccel_iop_async",
-        "debug.nvaccel_surface_gpu_on"
+        "debug.nvaccel_surface_gpu_on",
+        "debug.nvrmfb_vram_prezero"
     ]
+
+    public static func readDriverVersion() -> String? {
+        guard let raw = try? String(contentsOfFile: "/Library/NullMoth/driver-version", encoding: .utf8) else {
+            return nil
+        }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
 
     public static func readLiveKernelControls() -> LiveKernelControls {
         LiveKernelControls(
             tgpEnable: readSysctlInt32("debug.nvrm_tgp_enable"),
             flipInterval: readSysctlInt32("debug.nvrmfb_flip_interval"),
             iopAsync: readSysctlInt32("debug.nvaccel_iop_async"),
-            surfaceGpuOn: readSysctlInt32("debug.nvaccel_surface_gpu_on")
+            surfaceGpuOn: readSysctlInt32("debug.nvaccel_surface_gpu_on"),
+            vramPrezero: readSysctlInt32("debug.nvrmfb_vram_prezero")
         )
     }
 
@@ -320,6 +341,8 @@ public enum SystemAccess {
         let targets: [(String, String)] = [
             ("NVMTLDriver (Metal)", "/Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/NVMTLDriver"),
             ("libvulkan_nouveau (NVK)", "/Library/GPUBundles/nvmtl/libvulkan_nouveau.dylib"),
+            ("NVKZinkGLDriver (OpenGL)", "/Library/GPUBundles/NVKZinkGLDriver.bundle/Contents/MacOS/NVKZinkGLDriver"),
+            ("libnvk_zink (Mesa Zink)", "/Library/GPUBundles/nvmtl/zink/libnvk_zink.dylib"),
             ("libnvk_renderer (Zink)", "/Library/GPUBundles/nvmtl/zink/libnvk_renderer.dylib"),
             ("libnvmtl_translate", "/Library/GPUBundles/nvmtl/libnvmtl_translate.dylib"),
             ("NVRM.kext", "/Library/Extensions/NVRM.kext/Contents/MacOS/NVRM"),
@@ -507,6 +530,7 @@ public enum SystemAccess {
             "macOS: \(osVer)",
             String(format: "Host RAM: %.1f GiB", hostRAMGiB),
             "GPU: \(gpu.name) [\(gpu.architecture.rawValue)]",
+            "Driver Package Version: \(readDriverVersion() ?? "unknown")",
             "Metal Working Set: \(gpu.recommendedVramMB) MB (detected=\(gpu.metalDetected))",
             ""
         ]
@@ -528,6 +552,10 @@ public enum SystemAccess {
         lines.append(String(format: "NVRMFB VRAM Mapped: %.1f MiB / Budget %.1f MiB",
                             kernel.vramMappedMiB, kernel.vramBudgetMiB))
         lines.append("NVAccel Surface GPU: waits=\(kernel.surfaceGpuWaits) timeouts=\(kernel.surfaceGpuTimeouts) max_us=\(kernel.surfaceGpuWaitMaxUs)")
+        if kernel.vramPrezeroHits > 0 || kernel.vramPrezeroMisses > 0 || kernel.vramPrezeroPoolBytes > 0 {
+            lines.append(String(format: "NVRMFB VRAM Pre-Zero: hits=%llu misses=%llu (%.1f%%) pool=%.1f MiB",
+                                kernel.vramPrezeroHits, kernel.vramPrezeroMisses, kernel.vramPrezeroHitRatePct, kernel.vramPrezeroPoolMiB))
+        }
         lines.append(String(format: "Display Flips: count=%llu avg=%.0f us max=%llu us", kernel.flipCount, kernel.avgFlipUs, kernel.flipUsMax))
         lines.append(String(format: "macOS Swap: %.1f MiB used / %.1f MiB total", kernel.swapUsedMB, kernel.swapTotalMB))
         lines.append("")

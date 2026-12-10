@@ -480,7 +480,18 @@ public enum DriverCatalog {
             key: "NVMTL_VRAM_HEADROOM_MB",
             kind: .integer(min: 128, max: 4096, step: 128, unit: "MB"),
             effect: .relogin,
-            defaultDescription: "768 MB"
+            defaultDescription: "256 MB (v3.4)"
+        ),
+        SettingDescriptor(
+            id: "surfin-stage-batch",
+            group: .performance,
+            title: "Staged IOSurface Upload Batch (NVMTL_SURFIN_STAGE_BATCH)",
+            subtitle: "Batch-stage Metal IOSurface uploads for faster WindowServer, video, and app texture ingestion (v3.4+).",
+            storage: .confUserBlock,
+            key: "NVMTL_SURFIN_STAGE_BATCH",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Auto (v3.4+)"
         ),
         SettingDescriptor(
             id: "vram-spill",
@@ -597,6 +608,18 @@ public enum DriverCatalog {
             kind: .toggle,
             effect: .relaunchApp,
             defaultDescription: "Off"
+        ),
+        SettingDescriptor(
+            id: "nvk-hwrt-query",
+            group: .performance,
+            title: "NVK Hardware RT Query (NVK_HWRT_QUERY)",
+            subtitle: "Enable hardware ray-query acceleration inside NVK Vulkan shaders (v3.4+).",
+            storage: .confUserBlock,
+            key: "NVK_HWRT_QUERY",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Off",
+            archNote: "Uses Ada / Blackwell TTU hardware ray query in NVK (v3.4+); safely ignored on older drivers."
         ),
         SettingDescriptor(
             id: "ws-rt-gate",

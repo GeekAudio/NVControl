@@ -181,7 +181,7 @@ struct PerformanceView: View {
 
     private var liveKernelTogglesCard: some View {
         let lc = viewModel.liveControls
-        let hasAny = lc.tgpEnable != nil || lc.flipInterval != nil || lc.iopAsync != nil || lc.surfaceGpuOn != nil
+        let hasAny = lc.tgpEnable != nil || lc.flipInterval != nil || lc.iopAsync != nil || lc.surfaceGpuOn != nil || lc.vramPrezero != nil
         return Group {
             if hasAny {
                 ProGroupCard(title: l.t("Điều khiển Kernel trực tiếp (Áp dụng ngay · Không reboot)", "Live Kernel Controls (Instant · No Reboot)"), icon: "bolt.horizontal") {
@@ -211,7 +211,7 @@ struct PerformanceView: View {
                                 isOn: asyncFlip != 0,
                                 sysctlName: "debug.nvaccel_iop_async"
                             )
-                            if lc.surfaceGpuOn != nil {
+                            if lc.surfaceGpuOn != nil || lc.vramPrezero != nil {
                                 Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
                             }
                         }
@@ -221,6 +221,21 @@ struct PerformanceView: View {
                                 subtitle: l.t("Bật (1) = đồng bộ IOSurface bằng dấu GPU giảm khựng kéo/thu nhỏ cửa sổ.", "On (1) = GPU-tracked IOSurface completion for smoother window compositing."),
                                 isOn: sg != 0,
                                 sysctlName: "debug.nvaccel_surface_gpu_on"
+                            )
+                            if lc.vramPrezero != nil {
+                                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                            }
+                        }
+                        if let pz = lc.vramPrezero {
+                            let k = viewModel.kernel
+                            let statsText = (k.vramPrezeroHits + k.vramPrezeroMisses) > 0
+                                ? String(format: " (%.1f%% hit · %.0f MB pool)", k.vramPrezeroHitRatePct, k.vramPrezeroPoolMiB)
+                                : ""
+                            liveSysctlRow(
+                                title: l.t("Pool Pre-Zero VRAM (debug.nvrmfb_vram_prezero)", "VRAM Pre-Zero Pool (debug.nvrmfb_vram_prezero)"),
+                                subtitle: l.t("Bật (1) = xóa trắng sẵn bề mặt VRAM chạy ngầm (v3.4+) giúp cấp phát surface tức thì\(statsText).", "On (1) = background VRAM surface pre-zeroing (v3.4+) for instant allocations\(statsText)."),
+                                isOn: pz != 0,
+                                sysctlName: "debug.nvrmfb_vram_prezero"
                             )
                         }
                     }
