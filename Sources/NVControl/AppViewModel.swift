@@ -614,6 +614,11 @@ final class AppViewModel {
         gpuDemoController.present(mode: mode, isVietnamese: language == .vi)
     }
 
+    func shutdown() {
+        stop()
+        gpuDemoController.closeDemo()
+    }
+
     func showToast(_ message: String, isError: Bool) {
         bannerMessage = message
         bannerIsError = isError
