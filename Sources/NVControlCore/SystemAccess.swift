@@ -199,7 +199,7 @@ public enum SystemAccess {
         return info
     }
 
-    // MARK: - Process Runner (Async / Non-Blocking)
+    // MARK: - Process Runner (Async / Non-Blocking / Deadlock-Safe Pipes)
 
     public static func runProcess(
         executable: String,
@@ -220,8 +220,34 @@ public enum SystemAccess {
                 do {
                     try proc.run()
                 } catch {
+                    try? outPipe.fileHandleForReading.close()
+                    try? errPipe.fileHandleForReading.close()
                     continuation.resume(returning: (-1, "", error.localizedDescription))
                     return
+                }
+
+                // Close parent write ends immediately so EOF propagates cleanly on exit
+                try? outPipe.fileHandleForWriting.close()
+                try? errPipe.fileHandleForWriting.close()
+
+                final class PipeBox: @unchecked Sendable {
+                    var outData = Data()
+                    var errData = Data()
+                }
+                let box = PipeBox()
+                let readGroup = DispatchGroup()
+
+                readGroup.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.outData = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    try? outPipe.fileHandleForReading.close()
+                    readGroup.leave()
+                }
+                readGroup.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    box.errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                    try? errPipe.fileHandleForReading.close()
+                    readGroup.leave()
                 }
 
                 let deadline = DispatchTime.now() + timeoutSeconds
@@ -230,21 +256,21 @@ public enum SystemAccess {
 
                 if done.wait(timeout: deadline) == .timedOut {
                     proc.terminate()
+                    _ = readGroup.wait(timeout: .now() + 0.5)
                     continuation.resume(returning: (-2, "", "Timed out after \(Int(timeoutSeconds))s"))
                     return
                 }
 
-                let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-                let outStr = String(data: outData, encoding: .utf8) ?? ""
-                let errStr = String(data: errData, encoding: .utf8) ?? ""
+                _ = readGroup.wait(timeout: .now() + 1.0)
+                let outStr = String(data: box.outData, encoding: .utf8) ?? ""
+                let errStr = String(data: box.errData, encoding: .utf8) ?? ""
                 continuation.resume(returning: (proc.terminationStatus, outStr, errStr))
             }
         }
     }
 
-    public static func pollSmi(gpuIndex: Int = 0) async -> SmiSnapshot {
-        guard let smi = locateSmiBinary() else { return SmiSnapshot() }
+    public static func pollSmi(smiPath: String? = nil, gpuIndex: Int = 0) async -> SmiSnapshot {
+        guard let smi = smiPath ?? locateSmiBinary() else { return SmiSnapshot() }
         let res = await runProcess(executable: smi, arguments: ["\(gpuIndex)"], timeoutSeconds: 4.5)
         guard res.exitCode == 0 else { return SmiSnapshot() }
         return TelemetryParsers.parseSmiOutput(res.stdout)
@@ -270,6 +296,26 @@ public enum SystemAccess {
         return TelemetryParsers.parseKmutilNullmoth(fallback.stdout)
     }
 
+    private final class HashCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [String: (size: Int64, mtime: TimeInterval, digest: String)] = [:]
+
+        func get(path: String, size: Int64, mtime: TimeInterval) -> String? {
+            lock.lock()
+            defer { lock.unlock() }
+            guard let e = entries[path], e.size == size, e.mtime == mtime else { return nil }
+            return e.digest
+        }
+
+        func set(path: String, size: Int64, mtime: TimeInterval, digest: String) {
+            lock.lock()
+            entries[path] = (size, mtime, digest)
+            lock.unlock()
+        }
+    }
+
+    private static let binaryHashCache = HashCache()
+
     public static func readDriverBinaries() -> [DriverBinaryInfo] {
         let targets: [(String, String)] = [
             ("NVMTLDriver (Metal)", "/Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/NVMTLDriver"),
@@ -287,10 +333,14 @@ public enum SystemAccess {
             }
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
             let mtime = attrs[.modificationDate] as? Date
+            let mtimeSec = mtime?.timeIntervalSince1970 ?? 0
             let digestStr: String
-            if let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
+            if let cached = binaryHashCache.get(path: path, size: size, mtime: mtimeSec) {
+                digestStr = cached
+            } else if let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
                 let hash = SHA256.hash(data: data)
                 digestStr = hash.prefix(6).map { String(format: "%02x", $0) }.joined()
+                binaryHashCache.set(path: path, size: size, mtime: mtimeSec, digest: digestStr)
             } else {
                 digestStr = "unreadable"
             }

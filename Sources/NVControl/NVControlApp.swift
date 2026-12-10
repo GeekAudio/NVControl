@@ -3,7 +3,9 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
-    let viewModel = AppViewModel()
+    private let isDemoOnlyProcess = CommandLine.arguments.contains("--demo-only")
+    private lazy var viewModel = AppViewModel()
+    private var standaloneDemo: GPUDemoWindowController?
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var mainWindow: NSWindow?
@@ -11,6 +13,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
         NSApp.appearance = NSAppearance(named: .darkAqua)
+
+        if isDemoOnlyProcess {
+            let mode: GPUDemoMode = CommandLine.arguments.contains("--demo-rt") ? .rtNative : .dlssSplit
+            let langIdx = CommandLine.arguments.firstIndex(of: "--lang")
+            let langCode = langIdx.flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
+            let isVI = (langCode ?? "vi") != "en"
+            let controller = GPUDemoWindowController()
+            standaloneDemo = controller
+            controller.present(mode: mode, isVietnamese: isVI)
+            return
+        }
+
         setupMenuBar()
         viewModel.onMenuBarUpdate = { [weak self] text in
             self?.updateStatusTitle(text)
@@ -25,15 +39,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        false
+        isDemoOnlyProcess
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        viewModel.shutdown()
+        if isDemoOnlyProcess {
+            standaloneDemo?.closeDemo()
+        } else {
+            viewModel.shutdown()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag {
+        if !isDemoOnlyProcess, !flag {
             openMainWindow()
         }
         return true

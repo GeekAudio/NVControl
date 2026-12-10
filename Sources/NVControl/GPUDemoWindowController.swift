@@ -409,6 +409,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         view.metalLayer.device = device
         view.metalLayer.pixelFormat = .bgra8Unorm
         view.metalLayer.framebufferOnly = true
+        view.metalLayer.displaySyncEnabled = true
         view.metalLayer.drawableSize = CGSize(width: Self.outW, height: Self.outH)
         view.onDragDelta = { [weak self] dx, dy, normX in
             guard let self else { return }
@@ -570,6 +571,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         if let next = GPUDemoMode(rawValue: sender.selectedSegment) {
             if benchmarkActive {
                 benchmarkActive = false
+                metalView?.metalLayer.displaySyncEnabled = true
             }
             scoreOverlay?.isHidden = true
             mode = next
@@ -584,6 +586,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     @objc private func toggleBenchmarkRun(_ sender: NSButton) {
         if benchmarkActive {
             benchmarkActive = false
+            metalView?.metalLayer.displaySyncEnabled = true
             updateLocalizedChrome()
             return
         }
@@ -596,6 +599,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         userOrbitActive = false
         rtEffectsEnabled = true
         rtToggleButton?.state = .on
+        metalView?.metalLayer.displaySyncEnabled = false
         benchmarkActive = true
         benchmarkStartTime = CACurrentMediaTime()
         benchmarkFrameTimesMs.removeAll(keepingCapacity: true)
@@ -615,6 +619,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         userOrbitActive = false
         rtEffectsEnabled = true
         rtToggleButton?.state = .on
+        metalView?.metalLayer.displaySyncEnabled = false
         benchmarkActive = true
         benchmarkStartTime = CACurrentMediaTime()
         benchmarkFrameTimesMs.removeAll(keepingCapacity: true)
@@ -624,6 +629,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
 
     private func finishBenchmark() {
         benchmarkActive = false
+        metalView?.metalLayer.displaySyncEnabled = true
         updateLocalizedChrome()
         guard !benchmarkFrameTimesMs.isEmpty else { return }
 
@@ -1009,7 +1015,11 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     }
 
     private func renderFrameBody() {
-        guard let view = metalView,
+        guard let win = window,
+              win.isVisible,
+              !win.isMiniaturized,
+              win.occlusionState.contains(.visible),
+              let view = metalView,
               let q = queue,
               let blit = blitPSO,
               let lowCol = lowColorTex,

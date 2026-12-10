@@ -81,14 +81,13 @@ final class AppViewModel {
     var language: AppLanguage {
         didSet {
             UserDefaults.standard.set(language.rawValue, forKey: Self.langKey)
-            gpuDemoController.updateLanguage(isVietnamese: language == .vi)
         }
     }
 
     var menuBarMode: MenuBarDisplayMode {
         didSet {
             UserDefaults.standard.set(menuBarMode.rawValue, forKey: Self.menuModeKey)
-            onMenuBarUpdate?(menuBarLabel)
+            pushMenuBarUpdateIfNeeded()
             updatePollingActivity()
         }
     }
@@ -135,17 +134,20 @@ final class AppViewModel {
     var rawBootArgs: String = ""
     var savedValues: [String: String] = [:]
     var draftValues: [String: String?] = [:]
+    private(set) var cachedPlan: ApplyPlan? = nil
 
     // UI state
     var showReviewSheet: Bool = false
     var isApplying: Bool = false
     var bannerMessage: String? = nil
     var bannerIsError: Bool = false
-    var lastRefresh: Date? = nil
 
     private var telemetryTask: Task<Void, Never>?
     private var smiTask: Task<Void, Never>?
-    private let gpuDemoController = GPUDemoWindowController()
+    private var demoProcess: Process?
+    private var demoProcessMode: GPUDemoMode?
+    private var appIconCache: [String: NSImage?] = [:]
+    private var lastMenuBarLabel: String?
     var onMenuBarUpdate: ((String) -> Void)?
 
     init() {
@@ -190,19 +192,31 @@ final class AppViewModel {
     }
 
     var currentPlan: ApplyPlan? {
-        try? ConfigEngine.buildPlan(
+        cachedPlan
+    }
+
+    var pendingChanges: [PendingChange] {
+        cachedPlan?.changes ?? []
+    }
+
+    var hasPendingChanges: Bool {
+        !(cachedPlan?.isEmpty ?? true)
+    }
+
+    private func rebuildPlanCache() {
+        cachedPlan = try? ConfigEngine.buildPlan(
             desiredValues: draftValues,
             currentConfText: rawConfText,
             currentBootArgs: rawBootArgs
         )
     }
 
-    var pendingChanges: [PendingChange] {
-        currentPlan?.changes ?? []
-    }
-
-    var hasPendingChanges: Bool {
-        !pendingChanges.isEmpty
+    private func pushMenuBarUpdateIfNeeded() {
+        let label = menuBarLabel
+        if label != lastMenuBarLabel {
+            lastMenuBarLabel = label
+            onMenuBarUpdate?(label)
+        }
     }
 
     var menuBarLabel: String {
@@ -265,12 +279,13 @@ final class AppViewModel {
             while !Task.isCancelled {
                 guard let self else { return }
                 let k = SystemAccess.readKernelTelemetry()
-                self.kernel = k
-                self.lastRefresh = Date()
-                if self.isActivelyDisplayed {
+                if self.kernel != k {
+                    self.kernel = k
+                }
+                if self.isMainWindowVisible {
                     self.appendHistorySample()
                 }
-                self.onMenuBarUpdate?(self.menuBarLabel)
+                self.pushMenuBarUpdateIfNeeded()
                 let interval = self.isActivelyDisplayed
                     ? self.pollMode.activeSysctlSeconds
                     : max(self.pollMode.activeSysctlSeconds * 2.5, 5.0)
@@ -281,11 +296,11 @@ final class AppViewModel {
         smiTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let snap = await SystemAccess.pollSmi(gpuIndex: 0)
-                if snap.available {
+                let snap = await SystemAccess.pollSmi(smiPath: self.smiPath, gpuIndex: 0)
+                if snap.available, self.smi != snap {
                     self.smi = snap
                 }
-                self.onMenuBarUpdate?(self.menuBarLabel)
+                self.pushMenuBarUpdateIfNeeded()
                 let interval = self.isActivelyDisplayed
                     ? self.pollMode.activeSmiSeconds
                     : max(self.pollMode.activeSmiSeconds * 2.0, 6.0)
@@ -378,20 +393,26 @@ final class AppViewModel {
     }
 
     func reloadConfigAndSystem() async {
-        rawConfText = SystemAccess.readConfText()
-        rawBootArgs = await SystemAccess.readBootArgs()
+        // Offload all disk reads, 50MB+ binary SHA-256 hashing, and cache tree traversal off @MainActor
+        async let confTask: String = Task.detached(priority: .utility) { SystemAccess.readConfText() }.value
+        async let bootTask = SystemAccess.readBootArgs()
+        async let kextsTask = SystemAccess.readLoadedKexts()
+        async let binsTask: [DriverBinaryInfo] = Task.detached(priority: .utility) { SystemAccess.readDriverBinaries() }.value
+        async let backupsTask: [BackupEntry] = Task.detached(priority: .utility) { SystemAccess.listBackups() }.value
+        async let cacheTask: Int64 = Task.detached(priority: .utility) { SystemAccess.computeShaderCacheBytes() }.value
+
+        let (confText, bootArgs, kexts, bins, bks, cacheSize) = await (confTask, bootTask, kextsTask, binsTask, backupsTask, cacheTask)
+
+        rawConfText = confText
+        rawBootArgs = bootArgs
         savedValues = ConfigEngine.readAllValues(confText: rawConfText, bootArgs: rawBootArgs)
         draftValues = [:]
         for desc in DriverCatalog.all {
             draftValues[desc.id] = savedValues[desc.id]
         }
+        rebuildPlanCache()
 
-        async let kexts = SystemAccess.readLoadedKexts()
-        let bins = SystemAccess.readDriverBinaries()
-        let bks = SystemAccess.listBackups()
-        let cacheSize = SystemAccess.computeShaderCacheBytes()
-
-        loadedKexts = await kexts
+        loadedKexts = kexts
         binaries = bins
         backups = bks
         shaderCacheBytes = cacheSize
@@ -453,12 +474,14 @@ final class AppViewModel {
 
     func setValue(_ newValue: String?, for id: String) {
         draftValues[id] = newValue
+        rebuildPlanCache()
     }
 
     func discardChanges() {
         for desc in DriverCatalog.all {
             draftValues[desc.id] = savedValues[desc.id]
         }
+        rebuildPlanCache()
         showToast(l10n.t("Đã hủy các thay đổi chưa lưu.", "Discarded unsaved edits."), isError: false)
     }
 
@@ -466,6 +489,7 @@ final class AppViewModel {
         for (id, val) in preset.values {
             draftValues[id] = val
         }
+        rebuildPlanCache()
         let pname = l10n.presetName(preset)
         showToast(
             l10n.t("Đã chọn cấu hình \"\(pname)\". Bấm Áp dụng để lưu.", "Staged preset \"\(pname)\". Click Apply to save."),
@@ -528,7 +552,7 @@ final class AppViewModel {
         defer { isApplying = false }
         do {
             try await SystemAccess.clearShaderCaches()
-            shaderCacheBytes = SystemAccess.computeShaderCacheBytes()
+            shaderCacheBytes = await Task.detached(priority: .utility) { SystemAccess.computeShaderCacheBytes() }.value
             showToast(l10n.t("Đã dọn sạch bộ nhớ đệm Shader Cache.", "Cleared shader caches."), isError: false)
         } catch let err as SystemCommandError where err == .cancelledByUser {
             showToast(l10n.t("Đã hủy dọn Shader Cache.", "Cancelled clearing shader cache."), isError: false)
@@ -599,24 +623,65 @@ final class AppViewModel {
     }
 
     func iconForProcessName(_ name: String) -> NSImage? {
+        if let cached = appIconCache[name] {
+            return cached
+        }
         let candidates = [
             "/Applications/\(name).app",
             "/System/Applications/\(name).app",
             "\(NSHomeDirectory())/Applications/\(name).app"
         ]
+        var found: NSImage? = nil
         for path in candidates where FileManager.default.fileExists(atPath: path) {
-            return NSWorkspace.shared.icon(forFile: path)
+            found = NSWorkspace.shared.icon(forFile: path)
+            break
         }
-        return nil
+        appIconCache[name] = found
+        return found
     }
 
     func openGPUDemo(mode: GPUDemoMode) {
-        gpuDemoController.present(mode: mode, isVietnamese: language == .vi)
+        // Launch Port Atrium RTX / DLSS 4 showcase in an isolated child process so closing it
+        // immediately releases 100% of NGX DLSS + BVH + VRAM + worker threads back to macOS!
+        if let running = demoProcess, running.isRunning {
+            if demoProcessMode == mode {
+                if let app = NSRunningApplication(processIdentifier: running.processIdentifier) {
+                    app.activate(options: [])
+                }
+                return
+            }
+            running.terminate()
+            demoProcess = nil
+            demoProcessMode = nil
+        }
+
+        guard let execURL = Bundle.main.executableURL else { return }
+        let proc = Process()
+        proc.executableURL = execURL
+        let modeArg = (mode == .rtNative) ? "--demo-rt" : "--demo-dlss"
+        proc.arguments = ["--demo-only", modeArg, "--lang", language.rawValue]
+        proc.terminationHandler = { [weak self] _ in
+            Task { @MainActor in
+                self?.demoProcess = nil
+                self?.demoProcessMode = nil
+            }
+        }
+        do {
+            try proc.run()
+            demoProcess = proc
+            demoProcessMode = mode
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
     }
 
     func shutdown() {
         stop()
-        gpuDemoController.closeDemo()
+        if let running = demoProcess, running.isRunning {
+            running.terminate()
+        }
+        demoProcess = nil
+        demoProcessMode = nil
     }
 
     func showToast(_ message: String, isError: Bool) {
