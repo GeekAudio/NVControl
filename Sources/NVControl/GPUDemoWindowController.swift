@@ -1617,22 +1617,22 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         return col;
     }
 
-    struct MatProps {
-        float3 albedo;
-        float3 emissive;
-        float3 metalTint;
-        float reflectivity;
-        float shininess;
-        bool isGlass;
-        float3 glassTint;
-    };
-
-    static MatProps evaluateMaterial(uint matId, float3 wp, float3 lp, float3 worldN, float t) {
-        MatProps m;
-        m.emissive = float3(0.0f);
-        m.metalTint = float3(1.0f);
-        m.isGlass = false;
-        m.glassTint = float3(1.0f);
+    static void evaluateMaterial(
+        uint matId,
+        float3 wp,
+        float3 lp,
+        float3 worldN,
+        float t,
+        thread float3 &albedo,
+        thread float3 &emissive,
+        thread float3 &metalTint,
+        thread float &reflectivity,
+        thread float &shininess,
+        thread int &isGlass)
+    {
+        emissive = float3(0.0f);
+        metalTint = float3(1.0f);
+        isGlass = 0;
 
         if (matId == 0u) {
             // Nero Marquina dark veined polished marble + warm brushed brass inlay seams
@@ -1645,122 +1645,114 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
 
             float3 marble = mix(float3(0.032f, 0.038f, 0.048f), float3(0.085f, 0.095f, 0.115f), n);
             marble = mix(marble, float3(0.42f, 0.46f, 0.52f), vein * 0.55f);
-            // Subtle warm brass tile inlay
             marble = mix(marble, float3(0.76f, 0.58f, 0.24f), seam * 0.85f * distFade);
-            // Circular pedestal aura reflection ring
             float rad = length(gp - float2(0.0f, 0.4f));
             float auraRing = smoothstep(0.075f, 0.008f, abs(rad - 1.56f));
-            m.albedo = marble;
-            m.emissive = float3(0.46f, 0.88f, 0.08f) * auraRing * 1.85f;
-            m.reflectivity = mix(0.46f, 0.72f, smoothstep(0.28f, 0.72f, n)) * distFade;
-            m.shininess = 110.0f;
+            albedo = marble;
+            emissive = float3(0.46f, 0.88f, 0.08f) * auraRing * 1.85f;
+            reflectivity = mix(0.48f, 0.74f, smoothstep(0.28f, 0.72f, n)) * distFade;
+            shininess = 110.0f;
         } else if (matId == 1u) {
-            // Architectural colonnade, stepped basalt pedestal, sanctuary portal & luminous strips
             if (wp.z > 5.85f) {
-                // Luminous emerald-cyan architectural sanctuary portal wall
                 float vGrad = clamp((wp.y - 0.2f) / 3.8f, 0.0f, 1.0f);
-                float scan = 0.82f + 0.18f * sin(wp.y * 18.0f - t * 2.4f);
-                float3 pCol = mix(float3(0.25f, 0.82f, 0.18f), float3(0.14f, 0.76f, 0.96f), vGrad);
+                float scan = 0.84f + 0.16f * sin(wp.y * 18.0f - t * 2.4f);
+                float3 pCol = mix(float3(0.25f, 0.84f, 0.18f), float3(0.14f, 0.76f, 0.98f), vGrad);
                 float edgeGlow = smoothstep(1.58f, 1.12f, abs(wp.x));
-                m.albedo = float3(0.05f);
-                m.emissive = pCol * (1.55f + 0.55f * edgeGlow) * scan;
-                m.reflectivity = 0.15f;
-                m.shininess = 32.0f;
+                albedo = float3(0.05f);
+                emissive = pCol * (1.55f + 0.55f * edgeGlow) * scan;
+                reflectivity = 0.15f;
+                shininess = 32.0f;
             } else if (wp.y > 4.86f && abs(wp.x) < 3.4f) {
-                // Overhead skylight beams with underside warm architectural strip lights
-                bool under = worldN.y < -0.5f && abs(wp.x) < 2.85f;
-                m.albedo = float3(0.09f, 0.10f, 0.12f);
-                m.emissive = under ? float3(1.55f, 1.38f, 1.08f) : float3(0.0f);
-                m.reflectivity = 0.25f;
-                m.shininess = 48.0f;
+                float under = (worldN.y < -0.5f && abs(wp.x) < 2.85f) ? 1.0f : 0.0f;
+                albedo = float3(0.09f, 0.10f, 0.12f);
+                emissive = float3(1.55f, 1.38f, 1.08f) * under;
+                reflectivity = 0.25f;
+                shininess = 48.0f;
             } else if (wp.y < 0.34f && length(wp.xz - float2(0.0f, 0.4f)) < 1.65f) {
-                // Stepped dark-granite hero pedestal with inlaid NVIDIA green light ring
                 float r = length(wp.xz - float2(0.0f, 0.4f));
                 float strip = smoothstep(0.032f, 0.005f, abs(wp.y - 0.145f))
                             + smoothstep(0.045f, 0.01f, abs(r - 1.03f)) * step(0.28f, wp.y);
-                m.albedo = float3(0.055f, 0.062f, 0.074f);
-                m.emissive = float3(0.46f, 0.88f, 0.06f) * clamp(strip, 0.0f, 1.0f) * 2.1f;
-                m.reflectivity = 0.48f;
-                m.shininess = 90.0f;
+                albedo = float3(0.055f, 0.062f, 0.074f);
+                emissive = float3(0.46f, 0.88f, 0.06f) * clamp(strip, 0.0f, 1.0f) * 2.1f;
+                reflectivity = 0.48f;
+                shininess = 90.0f;
             } else if (abs(wp.z - 5.2f) < 0.35f && abs(wp.x) > 1.45f && abs(wp.x) < 2.25f) {
-                // Brushed bronze portal fins
-                m.albedo = float3(0.32f, 0.24f, 0.14f);
-                m.metalTint = float3(0.96f, 0.78f, 0.46f);
-                m.reflectivity = 0.68f;
-                m.shininess = 96.0f;
+                albedo = float3(0.32f, 0.24f, 0.14f);
+                metalTint = float3(0.96f, 0.78f, 0.46f);
+                reflectivity = 0.68f;
+                shininess = 96.0f;
             } else {
-                // Fluted dark architectural travertine stone columns & walls with subtle warm vertical uplight accent
                 float flute = 0.88f + 0.12f * sin(atan2(wp.z, wp.x) * 24.0f);
                 float band = smoothstep(0.06f, 0.01f, abs(wp.y - 0.37f)) + smoothstep(0.06f, 0.01f, abs(wp.y - 4.64f));
-                m.albedo = float3(0.11f, 0.12f, 0.14f) * flute;
-                m.emissive = float3(0.95f, 0.72f, 0.34f) * clamp(band, 0.0f, 1.0f) * 0.45f;
-                m.reflectivity = 0.22f;
-                m.shininess = 42.0f;
+                albedo = float3(0.11f, 0.12f, 0.14f) * flute;
+                emissive = float3(0.95f, 0.72f, 0.34f) * clamp(band, 0.0f, 1.0f) * 0.45f;
+                reflectivity = 0.22f;
+                shininess = 42.0f;
             }
         } else if (matId == 2u) {
             // Hero 2,304-tri Liquid-Chrome Twisted Trefoil Torus Knot
             float ridge = 0.90f + 0.10f * sin((lp.x + lp.y + lp.z) * 22.0f);
-            m.albedo = float3(0.24f, 0.26f, 0.30f) * ridge;
-            m.metalTint = float3(0.94f, 0.96f, 1.00f);
-            m.reflectivity = 0.88f;
-            m.shininess = 180.0f;
+            albedo = float3(0.24f, 0.26f, 0.30f) * ridge;
+            metalTint = float3(0.94f, 0.96f, 1.00f);
+            reflectivity = 0.88f;
+            shininess = 180.0f;
         } else if (matId == 3u) {
             // Outer Brushed-Gold Astrolabe Ring
-            m.albedo = float3(0.55f, 0.40f, 0.16f);
-            m.metalTint = float3(1.00f, 0.80f, 0.42f);
-            m.reflectivity = 0.82f;
-            m.shininess = 140.0f;
+            albedo = float3(0.55f, 0.40f, 0.16f);
+            metalTint = float3(1.00f, 0.80f, 0.42f);
+            reflectivity = 0.82f;
+            shininess = 140.0f;
         } else if (matId == 4u) {
-            // Inner Anodized Titanium-Emerald Ring with glowing accent core
-            m.albedo = float3(0.16f, 0.34f, 0.18f);
-            m.metalTint = float3(0.56f, 0.96f, 0.35f);
-            m.emissive = float3(0.22f, 0.52f, 0.05f) * 0.35f;
-            m.reflectivity = 0.76f;
-            m.shininess = 128.0f;
+            // Inner Anodized Titanium-Emerald Ring
+            albedo = float3(0.16f, 0.34f, 0.18f);
+            metalTint = float3(0.56f, 0.96f, 0.35f);
+            emissive = float3(0.22f, 0.52f, 0.05f) * 0.35f;
+            reflectivity = 0.76f;
+            shininess = 128.0f;
         } else if (matId == 5u) {
-            // Optical Crystal Glass Orb #1 (clear diamond-crown glass, Snell refraction!)
-            m.albedo = float3(0.06f, 0.09f, 0.11f);
-            m.reflectivity = 0.92f;
-            m.shininess = 220.0f;
-            m.isGlass = true;
-            m.glassTint = float3(0.93f, 0.98f, 1.00f);
+            // Optical Crystal Glass Orb #1
+            albedo = float3(0.06f, 0.09f, 0.11f);
+            metalTint = float3(0.93f, 0.98f, 1.00f);
+            reflectivity = 0.92f;
+            shininess = 220.0f;
+            isGlass = 1;
         } else if (matId == 6u) {
             // Optical Emerald-Sapphire Crystal Orb #2
-            m.albedo = float3(0.05f, 0.12f, 0.10f);
-            m.reflectivity = 0.90f;
-            m.shininess = 220.0f;
-            m.isGlass = true;
-            m.glassTint = float3(0.76f, 0.99f, 0.88f);
+            albedo = float3(0.05f, 0.12f, 0.10f);
+            metalTint = float3(0.76f, 0.99f, 0.88f);
+            reflectivity = 0.90f;
+            shininess = 220.0f;
+            isGlass = 1;
         } else {
             // Orbiting Warm Amber Energy Key-Light Orb
-            m.albedo = float3(1.0f, 0.92f, 0.76f);
-            m.emissive = float3(3.6f, 2.75f, 1.55f);
-            m.reflectivity = 0.0f;
-            m.shininess = 32.0f;
+            albedo = float3(1.0f, 0.92f, 0.76f);
+            emissive = float3(3.6f, 2.75f, 1.55f);
+            reflectivity = 0.0f;
+            shininess = 32.0f;
         }
-        return m;
     }
 
     static float3 shadeDirect(
         float3 wp,
         float3 rd,
         float3 N,
-        MatProps m,
+        float3 albedo,
+        float3 emissive,
+        float3 metalTint,
+        float shininess,
         float3 keyPos,
         float shadowKey)
     {
-        // Primary moving warm studio key light
         float3 toKey = keyPos - wp;
         float distK = length(toKey);
         float3 Lk = toKey / max(distK, 1e-4f);
         float attK = 1.0f / (1.0f + 0.045f * distK * distK);
         float NdotLk = max(dot(N, Lk), 0.0f);
         float3 Hk = normalize(Lk - rd);
-        float specK = pow(max(dot(N, Hk), 0.0f), m.shininess);
+        float specK = pow(max(dot(N, Hk), 0.0f), shininess);
         float3 keyColor = float3(1.45f, 1.24f, 0.96f) * attK * 2.4f;
-        float3 directK = (m.albedo * NdotLk + m.metalTint * specK * 0.85f) * keyColor * shadowKey;
+        float3 directK = (albedo * NdotLk + metalTint * specK * 0.85f) * keyColor * shadowKey;
 
-        // Secondary sanctuary cyan-emerald portal fill light from (0, 2.1, 5.8)
         float3 portalPos = float3(0.0f, 2.1f, 5.8f);
         float3 toP = portalPos - wp;
         float distP = length(toP);
@@ -1768,65 +1760,13 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         float attP = 1.0f / (1.0f + 0.055f * distP * distP);
         float NdotLp = max(dot(N, Lp), 0.0f);
         float3 Hp = normalize(Lp - rd);
-        float specP = pow(max(dot(N, Hp), 0.0f), m.shininess * 0.65f);
+        float specP = pow(max(dot(N, Hp), 0.0f), shininess * 0.65f);
         float3 portalCol = float3(0.32f, 0.88f, 0.76f) * attP * 1.45f;
-        float3 directP = (m.albedo * NdotLp + m.metalTint * specP * 0.45f) * portalCol;
+        float3 directP = (albedo * NdotLp + metalTint * specP * 0.45f) * portalCol;
 
-        // Hemisphere ambient GI
         float hemi = N.y * 0.5f + 0.5f;
-        float3 ambient = m.albedo * mix(float3(0.06f, 0.08f, 0.09f), float3(0.16f, 0.21f, 0.28f), hemi);
-        return ambient + directK + directP + m.emissive;
-    }
-
-    static float3 traceBounceShade(
-        ray r,
-        constant RTSceneArgs &args,
-        device const TriVertexNormals *triNormals,
-        constant InstanceMeta *instances,
-        constant SceneUniforms &u)
-    {
-        intersector<triangle_data, instancing> inter;
-        auto res = inter.intersect(r, args.accel, 0xff);
-        if (res.type != intersection_type::triangle) {
-            return sampleAtriumSky(r.direction);
-        }
-
-        uint iid = min(res.instance_id, 7u);
-        InstanceMeta inst = instances[iid];
-        TriVertexNormals tn = triNormals[inst.triOffset + res.primitive_id];
-        float2 b = res.triangle_barycentric_coord;
-        float w0 = 1.0f - b.x - b.y;
-        float3 localN = normalize(tn.n0.xyz * w0 + tn.n1.xyz * b.x + tn.n2.xyz * b.y);
-        float3 worldN = normalize((inst.normalMat * float4(localN, 0.0f)).xyz);
-        if (dot(worldN, r.direction) > 0.0f) worldN = -worldN;
-
-        float3 hitPos = r.origin + r.direction * res.distance;
-        float3 localPos = (inst.invCurModel * float4(hitPos, 1.0f)).xyz;
-        MatProps m = evaluateMaterial(inst.materialId, hitPos, localPos, worldN, u.time);
-
-        float sh = 1.0f;
-        if (inst.materialId != 7u) {
-            float3 toK = u.keyLightPos.xyz - hitPos;
-            float dK = length(toK);
-            ray sr;
-            sr.origin = hitPos + worldN * 0.008f;
-            sr.direction = toK / max(dK, 1e-4f);
-            sr.min_distance = 0.004f;
-            sr.max_distance = max(dK - 0.24f, 0.02f);
-            intersector<triangle_data, instancing> sInter;
-            sInter.accept_any_intersection(true);
-            if (sInter.intersect(sr, args.accel, 0xff).type == intersection_type::triangle) {
-                sh = 0.16f;
-            }
-        }
-
-        float3 col = shadeDirect(hitPos, r.direction, worldN, m, u.keyLightPos.xyz, sh);
-        if (m.reflectivity > 0.08f) {
-            float3 skyEnv = sampleAtriumSky(reflect(r.direction, worldN)) * m.metalTint;
-            col = mix(col, skyEnv, m.reflectivity * 0.48f);
-        }
-        float fog = exp(-res.distance * 0.036f);
-        return mix(sampleAtriumSky(r.direction), col, fog);
+        float3 ambient = albedo * mix(float3(0.06f, 0.08f, 0.09f), float3(0.16f, 0.21f, 0.28f), hemi);
+        return ambient + directK + directP + emissive;
     }
 
     kernel void trace_rt_atrium(
@@ -1842,7 +1782,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         if (gid.x >= uint(u.renderSize.x) || gid.y >= uint(u.renderSize.y)) return;
 
         float aspect = u.renderSize.x / max(u.renderSize.y, 1.0f);
-        float tanHalfFov = 0.56f; // ~58 deg vertical cinematic lens
+        float tanHalfFov = 0.56f;
         float2 uvUnj = (float2(gid) + 0.5f) / u.renderSize;
         float2 uv = (float2(gid) + 0.5f + u.jitter) / u.renderSize;
         float2 ndc = float2(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f);
@@ -1854,136 +1794,139 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             + u.camUp.xyz * (ndc.y * tanHalfFov)
         );
 
-        ray r;
-        r.origin = ro;
-        r.direction = rd;
-        r.min_distance = 0.004f;
-        r.max_distance = 48.0f;
-
-        intersector<triangle_data, instancing> inter;
-        auto res = inter.intersect(r, args.accel, 0xff);
-
-        // Subtle atmospheric halo around orbiting warm lantern even in open air
         float3 toLantern = u.keyLightPos.xyz - ro;
         float tL = max(dot(toLantern, rd), 0.0f);
         float distRayL = length(toLantern - rd * tL);
         float lanternGlow = exp(-distRayL * 4.2f) * 0.42f;
 
-        if (res.type != intersection_type::triangle) {
-            float3 sky = sampleAtriumSky(rd) + float3(1.25f, 0.92f, 0.50f) * lanternGlow;
-            colorTex.write(half4(half3(sky), 1.0h), gid);
-            depthTex.write(1.0f, gid);
-            motionTex.write(half4(0.0h), gid);
-            return;
-        }
+        float3 accum = float3(0.0f);
+        float3 throughput = float3(1.0f);
+        float firstDepth = 1.0f;
+        float2 firstMV = float2(0.0f);
+        int maxBounces = (u.rtEffects != 0) ? 3 : 1;
 
-        uint iid = min(res.instance_id, 7u);
-        InstanceMeta inst = instances[iid];
-        TriVertexNormals tn = triNormals[inst.triOffset + res.primitive_id];
-        float2 b = res.triangle_barycentric_coord;
-        float w0 = 1.0f - b.x - b.y;
-        float3 localN = normalize(tn.n0.xyz * w0 + tn.n1.xyz * b.x + tn.n2.xyz * b.y);
-        float3 worldN = normalize((inst.normalMat * float4(localN, 0.0f)).xyz);
-        if (dot(worldN, rd) > 0.0f) worldN = -worldN;
+        intersector<triangle_data, instancing> inter;
+        intersector<triangle_data, instancing> shadowInter;
+        shadowInter.accept_any_intersection(true);
 
-        float3 hitPos = ro + rd * res.distance;
-        float3 localPos = (inst.invCurModel * float4(hitPos, 1.0f)).xyz;
-        MatProps mat = evaluateMaterial(inst.materialId, hitPos, localPos, worldN, u.time);
+        for (int bounce = 0; bounce < maxBounces; bounce++) {
+            ray r;
+            r.origin = ro;
+            r.direction = rd;
+            r.min_distance = 0.004f;
+            r.max_distance = 48.0f;
 
-        // Soft area-light RT shadow (jittered within spherical lantern radius so DLSS temporally smooths into soft penumbra!)
-        float shadow = 1.0f;
-        if (u.rtEffects != 0 && inst.materialId != 7u && !mat.isGlass) {
-            float h1 = hash21(float2(gid) + float2(float(u.frameIndex & 63u) * 1.73f, 3.17f));
-            float h2 = hash21(float2(gid) + float2(7.11f, float(u.frameIndex & 63u) * 2.31f));
-            float ang = h1 * 6.283185f;
-            float rad = sqrt(h2) * 0.14f;
-            float3 jitterLight = u.keyLightPos.xyz + float3(cos(ang) * rad, (h2 - 0.5f) * 0.14f, sin(ang) * rad);
-            float3 toL = jitterLight - hitPos;
-            float lDist = length(toL);
-            ray sr;
-            sr.origin = hitPos + worldN * 0.008f;
-            sr.direction = toL / max(lDist, 1e-4f);
-            sr.min_distance = 0.004f;
-            sr.max_distance = max(lDist - 0.24f, 0.02f);
-            intersector<triangle_data, instancing> shadowInter;
-            shadowInter.accept_any_intersection(true);
-            if (shadowInter.intersect(sr, args.accel, 0xff).type == intersection_type::triangle) {
-                shadow = 0.14f;
+            auto res = inter.intersect(r, args.accel, 0xff);
+            if (res.type != intersection_type::triangle) {
+                float3 sky = sampleAtriumSky(rd);
+                if (bounce == 0) sky += float3(1.25f, 0.92f, 0.50f) * lanternGlow;
+                accum += throughput * sky;
+                break;
+            }
+
+            uint iid = min(res.instance_id, 7u);
+            InstanceMeta inst = instances[iid];
+            TriVertexNormals tn = triNormals[inst.triOffset + res.primitive_id];
+            float2 b = res.triangle_barycentric_coord;
+            float w0 = 1.0f - b.x - b.y;
+            float3 localN = normalize(tn.n0.xyz * w0 + tn.n1.xyz * b.x + tn.n2.xyz * b.y);
+            float3 worldN = normalize((inst.normalMat * float4(localN, 0.0f)).xyz);
+            if (dot(worldN, rd) > 0.0f) worldN = -worldN;
+
+            float3 hitPos = ro + rd * res.distance;
+            float3 localPos = (inst.invCurModel * float4(hitPos, 1.0f)).xyz;
+
+            if (bounce == 0) {
+                firstDepth = clamp(res.distance / 48.0f, 0.001f, 0.999f);
+                float3 prevWpos = (inst.prevModel * float4(localPos, 1.0f)).xyz;
+                float3 relPrev = prevWpos - u.prevCamPos.xyz;
+                float pz = dot(relPrev, u.prevCamForward.xyz);
+                if (pz > 0.08f) {
+                    float px = dot(relPrev, u.prevCamRight.xyz) / (pz * aspect * tanHalfFov);
+                    float py = dot(relPrev, u.prevCamUp.xyz) / (pz * tanHalfFov);
+                    float2 prevUv = float2((px + 1.0f) * 0.5f, (1.0f - py) * 0.5f);
+                    firstMV = (prevUv - uvUnj) * u.renderSize;
+                }
+            }
+
+            float3 albedo, emissive, metalTint;
+            float reflectivity, shininess;
+            int isGlass;
+            evaluateMaterial(inst.materialId, hitPos, localPos, worldN, u.time,
+                             albedo, emissive, metalTint, reflectivity, shininess, isGlass);
+
+            float fog = exp(-res.distance * 0.032f);
+            float3 skyFog = sampleAtriumSky(rd);
+
+            // Real Optical Crystal Glass (Snell Refraction + Fresnel Reflection glint!)
+            if (u.rtEffects != 0 && isGlass != 0 && bounce + 1 < maxBounces) {
+                float NdotV = max(dot(worldN, -rd), 0.0f);
+                float fresnel = 0.08f + 0.92f * pow(1.0f - NdotV, 4.0f);
+                float3 reflEnv = sampleAtriumSky(reflect(rd, worldN));
+                float3 toK = normalize(u.keyLightPos.xyz - hitPos);
+                float glint = pow(max(dot(worldN, normalize(toK - rd)), 0.0f), 200.0f) * 2.4f;
+                accum += throughput * (reflEnv * fresnel * 1.15f + float3(1.0f, 0.96f, 0.88f) * glint);
+
+                // Snell refraction entry & exit through crystal orb
+                float3 refrIn = refract(rd, worldN, 1.0f / 1.52f);
+                float3 orbCenter = inst.curModel[3].xyz;
+                float3 exitEst = hitPos + refrIn * (2.0f * max(dot(orbCenter - hitPos, refrIn), 0.22f));
+                float3 exitN = normalize(exitEst - orbCenter);
+                float3 refrOut = refract(refrIn, -exitN, 1.52f);
+                if (length(refrOut) < 0.01f) refrOut = reflect(refrIn, -exitN);
+
+                throughput *= metalTint * (1.0f - fresnel * 0.65f);
+                ro = exitEst + exitN * 0.014f;
+                rd = normalize(refrOut);
+                continue;
+            }
+
+            // Soft area-light RT shadow ray
+            float shadow = 1.0f;
+            if (u.rtEffects != 0 && inst.materialId != 7u) {
+                float h1 = hash21(float2(gid) + float2(float(u.frameIndex & 63u) * 1.73f, 3.17f));
+                float h2 = hash21(float2(gid) + float2(7.11f, float(u.frameIndex & 63u) * 2.31f));
+                float ang = h1 * 6.283185f;
+                float rad = (bounce == 0) ? (sqrt(h2) * 0.14f) : 0.0f;
+                float3 jitterLight = u.keyLightPos.xyz + float3(cos(ang) * rad, (h2 - 0.5f) * rad, sin(ang) * rad);
+                float3 toL = jitterLight - hitPos;
+                float lDist = length(toL);
+                ray sr;
+                sr.origin = hitPos + worldN * 0.008f;
+                sr.direction = toL / max(lDist, 1e-4f);
+                sr.min_distance = 0.004f;
+                sr.max_distance = max(lDist - 0.24f, 0.02f);
+                if (shadowInter.intersect(sr, args.accel, 0xff).type == intersection_type::triangle) {
+                    shadow = 0.14f;
+                }
+            }
+
+            float3 direct = shadeDirect(hitPos, rd, worldN, albedo, emissive, metalTint, shininess, u.keyLightPos.xyz, shadow);
+            if (bounce == 0 && tL < res.distance && inst.materialId != 7u) {
+                direct += float3(1.25f, 0.92f, 0.50f) * lanternGlow * 0.72f;
+            }
+
+            if (u.rtEffects != 0 && reflectivity > 0.04f && bounce + 1 < maxBounces) {
+                float NdotV = max(dot(worldN, -rd), 0.0f);
+                float fresnel = clamp(reflectivity + (1.0f - reflectivity) * pow(1.0f - NdotV, 4.0f) * 0.68f, 0.0f, 0.94f);
+                accum += throughput * mix(skyFog, direct * (1.0f - fresnel * 0.85f), fog);
+                throughput *= metalTint * fresnel * fog;
+                ro = hitPos + worldN * 0.008f;
+                rd = reflect(rd, worldN);
+                if (max(throughput.x, max(throughput.y, throughput.z)) < 0.03f) break;
+            } else {
+                if (u.rtEffects != 0 && reflectivity > 0.08f) {
+                    float3 skyEnv = sampleAtriumSky(reflect(rd, worldN)) * metalTint;
+                    direct = mix(direct, skyEnv, reflectivity * 0.45f);
+                }
+                accum += throughput * mix(skyFog, direct, fog);
+                break;
             }
         }
 
-        float3 col = shadeDirect(hitPos, rd, worldN, mat, u.keyLightPos.xyz, shadow);
-
-        if (u.rtEffects != 0 && mat.isGlass) {
-            // Real Optical Crystal Glass: Snell Refraction + Schlick Fresnel Mirror Reflection!
-            float NdotV = max(dot(worldN, -rd), 0.0f);
-            float fresnel = 0.06f + 0.94f * pow(1.0f - NdotV, 4.5f);
-
-            // Mirror reflection ray
-            ray reflR;
-            reflR.origin = hitPos + worldN * 0.008f;
-            reflR.direction = reflect(rd, worldN);
-            reflR.min_distance = 0.004f;
-            reflR.max_distance = 44.0f;
-            float3 reflCol = traceBounceShade(reflR, args, triNormals, instances, u);
-
-            // Refracted ray entering & exiting crystal orb (IOR 1.52 -> curved lens distortion!)
-            float3 refrIn = refract(rd, worldN, 1.0f / 1.52f);
-            // Approximate exit bending through spherical crystal volume for vivid real-time refraction
-            float3 orbCenter = inst.curModel[3].xyz;
-            float3 exitEst = hitPos + refrIn * (2.0f * max(dot(orbCenter - hitPos, refrIn), 0.22f));
-            float3 exitN = normalize(exitEst - orbCenter);
-            float3 refrOut = refract(refrIn, -exitN, 1.52f);
-            if (length(refrOut) < 0.01f) refrOut = reflect(refrIn, -exitN);
-
-            ray refrR;
-            refrR.origin = exitEst + exitN * 0.012f;
-            refrR.direction = normalize(refrOut);
-            refrR.min_distance = 0.005f;
-            refrR.max_distance = 44.0f;
-            float3 refrCol = traceBounceShade(refrR, args, triNormals, instances, u) * mat.glassTint;
-
-            // Subtle specular glint on glass surface
-            float3 toK = normalize(u.keyLightPos.xyz - hitPos);
-            float glint = pow(max(dot(worldN, normalize(toK - rd)), 0.0f), 220.0f) * 2.2f;
-            col = mix(refrCol, reflCol, clamp(fresnel, 0.08f, 0.94f)) + float3(1.0f, 0.96f, 0.88f) * glint;
-        } else if (u.rtEffects != 0 && mat.reflectivity > 0.02f) {
-            // Real RT glossy/mirror reflection bounce
-            ray reflR;
-            reflR.origin = hitPos + worldN * 0.008f;
-            reflR.direction = reflect(rd, worldN);
-            reflR.min_distance = 0.004f;
-            reflR.max_distance = 44.0f;
-            float3 reflCol = traceBounceShade(reflR, args, triNormals, instances, u) * mat.metalTint;
-
-            float NdotV = max(dot(worldN, -rd), 0.0f);
-            float fresnel = mat.reflectivity + (1.0f - mat.reflectivity) * pow(1.0f - NdotV, 4.2f) * 0.70f;
-            col = mix(col, reflCol, clamp(fresnel, 0.0f, 0.94f));
-        }
-
-        // Volumetric lantern glow if lantern is in front of hit point
-        if (tL < res.distance && inst.materialId != 7u) {
-            col += float3(1.25f, 0.92f, 0.50f) * lanternGlow * 0.72f;
-        }
-
-        float fog = exp(-res.distance * 0.032f);
-        col = mix(sampleAtriumSky(rd), col, fog);
-
-        // Exact per-object + camera screen-space motion vector for crystal-clear DLSS 4
-        float3 prevWpos = (inst.prevModel * float4(localPos, 1.0f)).xyz;
-        float3 relPrev = prevWpos - u.prevCamPos.xyz;
-        float pz = dot(relPrev, u.prevCamForward.xyz);
-        float2 mv = float2(0.0f);
-        if (pz > 0.08f) {
-            float px = dot(relPrev, u.prevCamRight.xyz) / (pz * aspect * tanHalfFov);
-            float py = dot(relPrev, u.prevCamUp.xyz) / (pz * tanHalfFov);
-            float2 prevUv = float2((px + 1.0f) * 0.5f, (1.0f - py) * 0.5f);
-            mv = (prevUv - uvUnj) * u.renderSize;
-        }
-
-        colorTex.write(half4(half3(col), 1.0h), gid);
-        depthTex.write(clamp(res.distance / 48.0f, 0.001f, 0.999f), gid);
-        motionTex.write(half4(half(mv.x), half(mv.y), 0.0h, 0.0h), gid);
+        colorTex.write(half4(half3(accum), 1.0h), gid);
+        depthTex.write(firstDepth, gid);
+        motionTex.write(half4(half(firstMV.x), half(firstMV.y), 0.0h, 0.0h), gid);
     }
     """
 
