@@ -222,4 +222,22 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertTrue(SystemAccess.allowedLiveSysctls.contains("debug.nvrmfb_flip_interval"))
         XCTAssertFalse(SystemAccess.allowedLiveSysctls.contains("kern.boottime"))
     }
+
+    func testParseDlssSnippetFiles() {
+        let full = SystemAccess.parseDlssSnippetFiles([
+            "libnvidia-ngx-dlssg.so.310.9.16",
+            "libnvidia-ngx-dlssd.so.310.9.16",
+            "libnvidia-ngx-dlss.so.310.9.16"
+        ])
+        XCTAssertEqual(full.version, "310.9.16")
+        XCTAssertTrue(full.hasSR)
+        XCTAssertTrue(full.hasRR)
+        XCTAssertTrue(full.hasFG)
+
+        let empty = SystemAccess.parseDlssSnippetFiles([])
+        XCTAssertNil(empty.version)
+        XCTAssertFalse(empty.hasSR)
+        XCTAssertFalse(empty.hasRR)
+        XCTAssertFalse(empty.hasFG)
+    }
 }

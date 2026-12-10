@@ -65,7 +65,11 @@ struct PerformanceView: View {
 
                 if !dlssRtSettings.isEmpty {
                     ProGroupCard(title: l.t("DLSS / MetalFX & Ray Tracing", "DLSS / MetalFX & Ray Tracing"), icon: "sparkles") {
-                        settingsList(dlssRtSettings)
+                        VStack(spacing: 0) {
+                            dlssRtLiveTestBanner
+                            Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                            settingsList(dlssRtSettings)
+                        }
                     }
                 }
 
@@ -252,6 +256,87 @@ struct PerformanceView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    private var dlssCapabilityLabel: String {
+        let ver = viewModel.gpuInfo.dlssVersion.map { "v\($0)" } ?? "NGX"
+        var caps = ["SR"]
+        if viewModel.gpuInfo.dlssHasRayReconstruction { caps.append("RR") }
+        if viewModel.gpuInfo.dlssHasFrameGen { caps.append("FG") }
+        return "DLSS 4 \(ver) · \(caps.joined(separator: "+"))"
+    }
+
+    private var dlssRtLiveTestBanner: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    if viewModel.gpuInfo.dlssInstalled {
+                        StatusPill(text: dlssCapabilityLabel, tone: .positive)
+                    } else {
+                        StatusPill(text: l.t("Chưa cài /Library/NullMoth/dlss", "/Library/NullMoth/dlss missing"), tone: .warning)
+                    }
+                    StatusPill(
+                        text: viewModel.gpuInfo.supportsRaytracing
+                            ? l.t("Metal BVH RT: Sẵn sàng", "Metal BVH RT: Ready")
+                            : l.t("Metal RT: Không hỗ trợ", "Metal RT: Unavailable"),
+                        tone: viewModel.gpuInfo.supportsRaytracing ? .neutral : .warning
+                    )
+                }
+                Text(l.t(
+                    "Mở cảnh 3D thời gian thực kiểm chứng trực tiếp NVIDIA DLSS 4 (chia đôi màn hình) và phản chiếu/bóng đổ Metal BVH Ray Tracing.",
+                    "Launch live 3D showcase to verify NVIDIA DLSS 4 split-screen upscaling and real Metal BVH Ray Tracing reflections & shadows."
+                ))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NVTheme.textSecondary)
+            }
+
+            Spacer(minLength: 10)
+
+            HStack(spacing: 8) {
+                Button {
+                    viewModel.openGPUDemo(mode: .dlssSplit)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkles")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text(l.t("Test DLSS 4", "Test DLSS 4"))
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(NVTheme.accent)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(NVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(NVTheme.accent.opacity(0.35), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    viewModel.openGPUDemo(mode: .rtNative)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "rays")
+                            .font(.system(size: 11, weight: .medium))
+                        Text(l.t("Test Ray Tracing", "Test Ray Tracing"))
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(NVTheme.textPrimary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(NVTheme.hairline, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(NVTheme.canvasBg.opacity(0.45))
     }
 
     private func settingsList(_ items: [SettingDescriptor]) -> some View {

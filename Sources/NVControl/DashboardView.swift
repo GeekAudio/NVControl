@@ -23,57 +23,116 @@ struct DashboardView: View {
 
     private var gpuHeroCard: some View {
         ProCard(padding: 18) {
-            HStack(alignment: .center, spacing: 16) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 52, height: 52)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 16) {
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text(viewModel.gpuInfo.name)
-                            .font(.system(size: 17.5, weight: .semibold, design: .rounded))
-                            .foregroundStyle(NVTheme.textPrimary)
-                        StatusPill(text: l.archLabel(viewModel.gpuInfo.architecture), tone: .neutral)
-                        if let ps = viewModel.smi.pstate {
-                            StatusPill(text: ps, tone: .neutral)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 8) {
+                            Text(viewModel.gpuInfo.name)
+                                .font(.system(size: 17.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            StatusPill(text: l.archLabel(viewModel.gpuInfo.architecture), tone: .neutral)
+                            if let ps = viewModel.smi.pstate {
+                                StatusPill(text: ps, tone: .neutral)
+                            }
+                        }
+
+                        HStack(spacing: 14) {
+                            heroSpec("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
+                            if let limit = viewModel.smi.powerLimitEnforcedW {
+                                heroSpec(String(format: "%.0f W TGP", limit))
+                            }
+                            if viewModel.kernel.tgpPresent {
+                                heroSpec(
+                                    viewModel.kernel.tgpStateOn
+                                        ? l.t("TGP Boost Bật (\(viewModel.kernel.tgpOnAC ? "Nguồn AC" : "Pin"))",
+                                              "TGP Boost On (\(viewModel.kernel.tgpOnAC ? "AC" : "Battery"))")
+                                        : l.t("TGP Chờ", "TGP Idle")
+                                )
+                            }
+                            if let nvrm = viewModel.loadedKexts.first(where: { $0.bundleId == "com.nullmoth.NVRM" }) {
+                                heroSpec("NVRM \(nvrm.uuid.prefix(8))")
+                            }
                         }
                     }
 
-                    HStack(spacing: 14) {
-                        heroSpec("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
-                        if let limit = viewModel.smi.powerLimitEnforcedW {
-                            heroSpec(String(format: "%.0f W TGP", limit))
-                        }
-                        if viewModel.kernel.tgpPresent {
-                            heroSpec(
-                                viewModel.kernel.tgpStateOn
-                                    ? l.t("TGP Boost Bật (\(viewModel.kernel.tgpOnAC ? "Nguồn AC" : "Pin"))",
-                                          "TGP Boost On (\(viewModel.kernel.tgpOnAC ? "AC" : "Battery"))")
-                                    : l.t("TGP Chờ", "TGP Idle")
-                            )
-                        }
-                        if let nvrm = viewModel.loadedKexts.first(where: { $0.bundleId == "com.nullmoth.NVRM" }) {
-                            heroSpec("NVRM \(nvrm.uuid.prefix(8))")
-                        }
+                    Spacer()
+
+                    VStack(alignment: .trailing, spacing: 5) {
+                        let healthy = viewModel.kernel.surfaceGpuTimeouts == 0 && viewModel.kernel.refusedWiredAllocs == 0
+                        StatusPill(
+                            text: healthy ? l.t("Driver ổn định", "Driver Healthy") : l.t("Cần kiểm tra", "Check Health"),
+                            tone: healthy ? .positive : .warning,
+                            icon: healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                        )
+                        Text(viewModel.smi.available
+                             ? l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
+                             : (viewModel.smiPath == nil ? l.t("Chưa có nvmtl-smi", "nvmtl-smi missing") : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")))
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(NVTheme.textTertiary)
                     }
                 }
 
-                Spacer()
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
 
-                VStack(alignment: .trailing, spacing: 5) {
-                    let healthy = viewModel.kernel.surfaceGpuTimeouts == 0 && viewModel.kernel.refusedWiredAllocs == 0
-                    StatusPill(
-                        text: healthy ? l.t("Driver ổn định", "Driver Healthy") : l.t("Cần kiểm tra", "Check Health"),
-                        tone: healthy ? .positive : .warning,
-                        icon: healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                    )
-                    Text(viewModel.smi.available
-                         ? l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
-                         : (viewModel.smiPath == nil ? l.t("Chưa có nvmtl-smi", "nvmtl-smi missing") : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")))
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(NVTheme.textTertiary)
+                HStack(spacing: 10) {
+                    if viewModel.gpuInfo.dlssInstalled {
+                        let ver = viewModel.gpuInfo.dlssVersion.map { " \($0)" } ?? ""
+                        StatusPill(text: "NGX DLSS 4\(ver)", tone: .positive, icon: "sparkles")
+                    } else {
+                        StatusPill(text: l.t("Chưa cài NGX DLSS", "NGX DLSS Not Found"), tone: .neutral)
+                    }
+
+                    if viewModel.gpuInfo.supportsRaytracing {
+                        StatusPill(text: l.t("Ray Tracing BVH", "BVH Ray Tracing"), tone: .neutral, icon: "rays")
+                    }
+
+                    Spacer()
+
+                    Button {
+                        viewModel.openGPUDemo(mode: .dlssSplit)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(l.t("Test DLSS 4", "Test DLSS 4"))
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(NVTheme.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(NVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(NVTheme.accent.opacity(0.35), lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        viewModel.openGPUDemo(mode: .rtNative)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "rays")
+                                .font(.system(size: 11, weight: .medium))
+                            Text(l.t("Test Ray Tracing", "Test Ray Tracing"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(NVTheme.textPrimary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(NVTheme.hairline, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

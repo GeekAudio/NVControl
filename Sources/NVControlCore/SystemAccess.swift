@@ -133,6 +133,41 @@ public enum SystemAccess {
 
     // MARK: - GPU Metal Hardware Discovery
 
+    public static let dlssRootPath = "/Library/NullMoth/dlss"
+
+    public static func parseDlssSnippetFiles(_ filenames: [String]) -> (version: String?, hasSR: Bool, hasRR: Bool, hasFG: Bool) {
+        var version: String?
+        var hasSR = false
+        var hasRR = false
+        var hasFG = false
+
+        func extractVersion(from name: String, prefix: String) -> String? {
+            guard name.hasPrefix(prefix) else { return nil }
+            let suffix = String(name.dropFirst(prefix.count))
+            return suffix.isEmpty ? nil : suffix
+        }
+
+        for f in filenames.sorted() {
+            if f.hasPrefix("libnvidia-ngx-dlss.so") {
+                hasSR = true
+                if let v = extractVersion(from: f, prefix: "libnvidia-ngx-dlss.so.") {
+                    version = v
+                }
+            } else if f.hasPrefix("libnvidia-ngx-dlssd.so") {
+                hasRR = true
+                if version == nil, let v = extractVersion(from: f, prefix: "libnvidia-ngx-dlssd.so.") {
+                    version = v
+                }
+            } else if f.hasPrefix("libnvidia-ngx-dlssg.so") {
+                hasFG = true
+                if version == nil, let v = extractVersion(from: f, prefix: "libnvidia-ngx-dlssg.so.") {
+                    version = v
+                }
+            }
+        }
+        return (version, hasSR, hasRR, hasFG)
+    }
+
     public static func readGpuHardwareInfo() -> GpuHardwareInfo {
         var info = GpuHardwareInfo()
         let devices = MTLCopyAllDevices()
@@ -146,6 +181,20 @@ public enum SystemAccess {
             info.recommendedVramMB = Int(dev.recommendedMaxWorkingSetSize / (1024 * 1024))
             info.hasUnifiedMemory = dev.hasUnifiedMemory
             info.metalDetected = true
+            info.supportsRaytracing = dev.supportsRaytracing
+        }
+
+        let fm = FileManager.default
+        let snippetsDir = "\(dlssRootPath)/snippets"
+        let ngxDir = "\(dlssRootPath)/ngx"
+        if let snippets = try? fm.contentsOfDirectory(atPath: snippetsDir),
+           let ngxFiles = try? fm.contentsOfDirectory(atPath: ngxDir),
+           ngxFiles.contains(where: { $0.hasPrefix("libnvidia-ngx.so") }) {
+            let parsed = parseDlssSnippetFiles(snippets)
+            info.dlssInstalled = parsed.hasSR
+            info.dlssVersion = parsed.version
+            info.dlssHasRayReconstruction = parsed.hasRR
+            info.dlssHasFrameGen = parsed.hasFG
         }
         return info
     }

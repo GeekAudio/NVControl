@@ -79,7 +79,10 @@ final class AppViewModel {
     var performanceSearchText: String = ""
 
     var language: AppLanguage {
-        didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.langKey) }
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: Self.langKey)
+            gpuDemoController.updateLanguage(isVietnamese: language == .vi)
+        }
     }
 
     var menuBarMode: MenuBarDisplayMode {
@@ -142,6 +145,7 @@ final class AppViewModel {
 
     private var telemetryTask: Task<Void, Never>?
     private var smiTask: Task<Void, Never>?
+    private let gpuDemoController = GPUDemoWindowController()
     var onMenuBarUpdate: ((String) -> Void)?
 
     init() {
@@ -604,6 +608,10 @@ final class AppViewModel {
             return NSWorkspace.shared.icon(forFile: path)
         }
         return nil
+    }
+
+    func openGPUDemo(mode: GPUDemoMode) {
+        gpuDemoController.present(mode: mode, isVietnamese: language == .vi)
     }
 
     func showToast(_ message: String, isError: Bool) {

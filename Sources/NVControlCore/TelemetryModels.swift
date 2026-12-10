@@ -141,6 +141,11 @@ public struct GpuHardwareInfo: Equatable, Sendable {
     public var recommendedVramMB: Int = 0
     public var hasUnifiedMemory: Bool = false
     public var metalDetected: Bool = false
+    public var supportsRaytracing: Bool = false
+    public var dlssInstalled: Bool = false
+    public var dlssVersion: String? = nil
+    public var dlssHasRayReconstruction: Bool = false
+    public var dlssHasFrameGen: Bool = false
 
     public init() {}
 }

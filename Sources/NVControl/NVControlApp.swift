@@ -17,6 +17,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
         viewModel.start()
         openMainWindow()
+        if CommandLine.arguments.contains("--demo-rt") {
+            viewModel.openGPUDemo(mode: .rtNative)
+        } else if CommandLine.arguments.contains("--demo-dlss") {
+            viewModel.openGPUDemo(mode: .dlssSplit)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
