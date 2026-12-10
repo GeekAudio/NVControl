@@ -1,6 +1,23 @@
-# NVControl
+<p align="center">
+  <img src="assets/app_icon.png" alt="NVControl App Icon" width="128" height="128" />
+</p>
 
-A native macOS Control Panel, live Menu Bar GPU monitor, and built-in **NVIDIA DLSS 4 + Metal BVH Ray Tracing** benchmark for NVIDIA GPUs running on the open-source [`nvidia-macos-driver-nvk`](https://github.com/HighDelay/nvidia-macos-driver-nvk) (Nullmoth / HighDelay) stack.
+<h1 align="center">NVControl</h1>
+
+<p align="center">
+  <strong>Native macOS Control Panel, Menu Bar GPU Monitor &amp; Port Atrium RTX (DLSS 4 + Metal BVH Ray Tracing) Benchmark</strong><br/>
+  for NVIDIA GPUs running on <a href="https://github.com/HighDelay/nvidia-macos-driver-nvk">nvidia-macos-driver-nvk</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/xnpty/NVControl/releases/latest"><img src="https://img.shields.io/github/v/release/xnpty/NVControl?color=76B900&style=flat-square" alt="Latest Release" /></a>
+  <img src="https://img.shields.io/badge/macOS-15.0%2B%20x86__64-1A1D21?style=flat-square" alt="macOS 15+" />
+  <img src="https://img.shields.io/badge/Swift-6.0%20%C2%B7%20SwiftUI%20%2B%20Metal-1A1D21?style=flat-square" alt="Swift 6 + Metal" />
+  <img src="https://img.shields.io/badge/UI-Ti%E1%BA%BFng%20Vi%E1%BB%87t%20%7C%20English-1A1D21?style=flat-square" alt="Vietnamese & English" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1A1D21?style=flat-square" alt="MIT License" /></a>
+</p>
+
+---
 
 Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~1.3 MB native app bundle, `0.0%` idle CPU, macOS 15.0+, full **Vietnamese & English** live UI switcher).
 
