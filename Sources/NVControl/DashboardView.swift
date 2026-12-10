@@ -33,16 +33,21 @@ struct DashboardView: View {
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 8) {
-                            Text(viewModel.gpuInfo.name)
-                                .font(.system(size: 17.5, weight: .semibold, design: .rounded))
+                            Text(viewModel.gpuInfo.displayName)
+                                .font(.system(size: 17, weight: .semibold, design: .rounded))
                                 .foregroundStyle(NVTheme.textPrimary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.82)
                             StatusPill(text: l.archLabel(viewModel.gpuInfo.architecture), tone: .neutral)
                             if let ps = viewModel.smi.pstate {
                                 StatusPill(text: ps, tone: .neutral)
                             }
                         }
 
-                        HStack(spacing: 14) {
+                        HStack(spacing: 12) {
+                            if let chip = viewModel.gpuInfo.chipCodename {
+                                heroSpec(chip)
+                            }
                             heroSpec("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
                             if let bar1 = viewModel.gpuInfo.bar1SizeMB {
                                 let barLabel = bar1 >= 1024 ? "\(bar1 / 1024) GB" : "\(bar1) MB"
@@ -67,9 +72,10 @@ struct DashboardView: View {
                                 heroSpec("NVRM v\(nvrm.version) · \(nvrm.uuid.prefix(8))")
                             }
                         }
+                        .lineLimit(1)
                     }
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     VStack(alignment: .trailing, spacing: 5) {
                         let timeouts = viewModel.kernel.surfaceGpuTimeouts
@@ -87,12 +93,12 @@ struct DashboardView: View {
                             icon: healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                         )
                         .help(healthTooltip)
-                        Text(viewModel.smi.available
-                             ? l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
-                             : (viewModel.smiPath == nil ? l.t("Chế độ kernel sysctl (không có nvmtl-smi)", "Kernel sysctl mode (no nvmtl-smi)") : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")))
+                        Text(telemetryStatusLabel)
                             .font(.system(size: 10.5))
                             .foregroundStyle(NVTheme.textTertiary)
+                            .lineLimit(1)
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
 
                 Rectangle().fill(NVTheme.hairline).frame(height: 1)
@@ -165,10 +171,24 @@ struct DashboardView: View {
         }
     }
 
+    private var telemetryStatusLabel: String {
+        switch viewModel.smi.source {
+        case .rusd:
+            return l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
+        case .iokit:
+            return l.t("Cảm biến IOKit NVAccel", "Live IOKit Telemetry")
+        case .none:
+            return viewModel.smiPath == nil
+                ? l.t("Chế độ kernel sysctl", "Kernel sysctl mode")
+                : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")
+        }
+    }
+
     private func heroSpec(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 11.5))
             .foregroundStyle(NVTheme.textSecondary)
+            .lineLimit(1)
     }
 
     // MARK: - 3 Clean Monochrome + Status Gauges
@@ -178,11 +198,16 @@ struct DashboardView: View {
             HStack(spacing: 12) {
                 let temp = viewModel.smi.temperatureC ?? 0
                 let tempTint: Color = temp >= 88 ? NVTheme.danger : (temp >= 78 ? NVTheme.warning : NVTheme.accent)
+                let tempSub = viewModel.smi.fanRPM.map {
+                    $0 > 0 ? l.t("Quạt \($0) RPM", "Fan \($0) RPM") : l.t("Quạt 0 RPM / EC", "Fan 0 RPM / EC")
+                } ?? (viewModel.smi.source == .iokit
+                    ? l.t("Cảm biến IOKit", "IOKit Thermal")
+                    : l.t("Cảm biến RUSD", "RUSD Thermal"))
                 RadialGaugeView(
                     title: l.t("Nhiệt độ GPU", "GPU Temperature"),
                     valueText: viewModel.smi.temperatureC.map { String(format: "%.0f°", $0) } ?? "—",
                     unitText: "°C",
-                    subText: viewModel.smi.fanRPM.map { $0 > 0 ? l.t("Quạt \($0) RPM", "Fan \($0) RPM") : l.t("Quạt 0 RPM / EC", "Fan 0 RPM / EC") } ?? l.t("Cảm biến RUSD", "RUSD Thermal"),
+                    subText: tempSub,
                     progress: min(max((temp - 20) / 75.0, 0), 1),
                     tint: tempTint
                 )
@@ -203,11 +228,20 @@ struct DashboardView: View {
                 verticalDivider
 
                 let util = Double(viewModel.smi.gpuUtilPct ?? 0)
+                let utilSub: String = {
+                    if let clk = viewModel.smi.graphicsClockMHz {
+                        return "\(clk) MHz · Mem \(viewModel.smi.memoryUtilPct ?? 0)%"
+                    }
+                    if let mem = viewModel.smi.memoryUtilPct {
+                        return "Mem \(mem)%"
+                    }
+                    return l.t("Mức sử dụng", "Utilization")
+                }()
                 RadialGaugeView(
                     title: l.t("Tải nhân GPU", "GPU Core Load"),
                     valueText: viewModel.smi.gpuUtilPct.map { "\($0)" } ?? "—",
                     unitText: "%",
-                    subText: viewModel.smi.graphicsClockMHz.map { "\($0) MHz · Mem \(viewModel.smi.memoryUtilPct ?? 0)%" } ?? l.t("Mức sử dụng", "Utilization"),
+                    subText: utilSub,
                     progress: min(max(util / 100.0, 0), 1),
                     tint: NVTheme.accent
                 )
@@ -221,12 +255,25 @@ struct DashboardView: View {
 
                     compactKV(l.t("Nhân đồ họa", "Graphics"), viewModel.smi.graphicsClockMHz.map { "\($0) MHz" } ?? "—")
                     compactKV(l.t("Bộ nhớ VRAM", "Memory"), viewModel.smi.memoryClockMHz.map { "\($0) MHz" } ?? "—")
-                    compactKV("NVENC / NVDEC", "\(viewModel.smi.nvencUtilPct ?? 0)% / \(viewModel.smi.nvdecUtilPct ?? 0)%")
+                    let mediaText: String = {
+                        if viewModel.smi.nvencUtilPct == nil && viewModel.smi.nvdecUtilPct == nil {
+                            return "—"
+                        }
+                        return "\(viewModel.smi.nvencUtilPct ?? 0)% / \(viewModel.smi.nvdecUtilPct ?? 0)%"
+                    }()
+                    compactKV("NVENC / NVDEC", mediaText)
 
                     HStack(spacing: 4) {
                         let reasons = viewModel.smi.decodedThrottleReasons
                         if reasons.isEmpty {
-                            StatusPill(text: viewModel.smi.available ? l.t("Không nghẽn", "No Throttle") : "—", tone: .neutral)
+                            let statusLabel: String = {
+                                switch viewModel.smi.source {
+                                case .rusd: return l.t("Không nghẽn", "No Throttle")
+                                case .iokit: return l.t("Cảm biến IOKit", "IOKit Live")
+                                case .none: return "—"
+                                }
+                            }()
+                            StatusPill(text: statusLabel, tone: .neutral)
                         } else {
                             ForEach(reasons.prefix(2)) { r in
                                 StatusPill(text: r.label, tone: r.isWarning ? .warning : .neutral)
@@ -265,11 +312,13 @@ struct DashboardView: View {
         HStack(alignment: .top, spacing: 14) {
             ProCard(padding: 16) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack {
+                    HStack(spacing: 8) {
                         Text(l.t("Biểu đồ thời gian thực", "Live Telemetry"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(NVTheme.textPrimary)
-                        Spacer()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.82)
+                        Spacer(minLength: 4)
                         ProPillSelector(
                             options: [
                                 ("temp", l.t("Nhiệt", "Temp")),

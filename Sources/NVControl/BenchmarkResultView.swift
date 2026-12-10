@@ -191,7 +191,9 @@ struct BenchmarkResultView: View {
                 title: t("NHIỆT ĐỘ & XUNG GPU", "TEMP & BOOST CLOCK"),
                 primary: report.peakTempC.map { String(format: "%.0f °C", $0) } ?? "—",
                 sub: report.peakClockMHz.map { String(format: t("Đỉnh %d MHz  ·  TB %d MHz", "Peak %d MHz  ·  Avg %d MHz"), $0, report.avgClockMHz ?? $0) }
-                    ?? t("Không có cảm biến nvmtl-smi", "nvmtl-smi unavailable")
+                    ?? (report.peakTempC != nil
+                        ? t("Cảm biến IOKit NVAccel", "IOKit NVAccel sensor")
+                        : t("Không có cảm biến GPU", "GPU sensor unavailable"))
             )
             kpiTile(
                 title: t("CÔNG SUẤT & TẢI GPU", "POWER & GPU LOAD"),

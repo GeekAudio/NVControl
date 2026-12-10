@@ -335,6 +335,17 @@ rm -rf "$ICONSET"
 echo "[3/4] Assembling NVControl.app bundle..."
 cp "$BIN" "$APP/Contents/MacOS/NVControl"
 chmod 755 "$APP/Contents/MacOS/NVControl"
+SMI_SRC=""
+if [ -x "$ROOT/assets/helpers/nvmtl-smi" ]; then
+  SMI_SRC="$ROOT/assets/helpers/nvmtl-smi"
+elif [ -x "/usr/local/bin/nvmtl-smi" ]; then
+  SMI_SRC="/usr/local/bin/nvmtl-smi"
+fi
+if [ -n "$SMI_SRC" ]; then
+  mkdir -p "$APP/Contents/Helpers"
+  cp "$SMI_SRC" "$APP/Contents/Helpers/nvmtl-smi"
+  chmod 755 "$APP/Contents/Helpers/nvmtl-smi"
+fi
 if [ -d "$ROOT/assets/models" ]; then
   mkdir -p "$APP/Contents/Resources/Models"
   cp "$ROOT/assets/models"/*.nvmesh.zlib "$APP/Contents/Resources/Models/" 2>/dev/null || true
@@ -380,6 +391,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 
 echo "[4/4] Signing NVControl.app..."
+if [ -x "$APP/Contents/Helpers/nvmtl-smi" ]; then
+  codesign --force --sign - --timestamp=none "$APP/Contents/Helpers/nvmtl-smi"
+fi
 codesign --force --deep --sign - --timestamp=none "$APP"
 codesign --verify --deep --strict "$APP"
 echo "DONE: $APP"

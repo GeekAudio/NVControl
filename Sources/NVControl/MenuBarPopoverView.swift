@@ -19,7 +19,7 @@ struct MenuBarPopoverView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(viewModel.gpuInfo.name.replacingOccurrences(of: "NVIDIA GeForce ", with: ""))
+                    Text(viewModel.gpuInfo.shortDisplayName)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(NVTheme.textPrimary)
                         .lineLimit(1)
@@ -40,7 +40,8 @@ struct MenuBarPopoverView: View {
                     title: l.t("Nhiệt độ", "Temp"),
                     valueText: viewModel.smi.temperatureC.map { String(format: "%.0f°", $0) } ?? "—",
                     unitText: "°C",
-                    subText: viewModel.smi.powerW.map { String(format: "%.1f W", $0) } ?? "—",
+                    subText: viewModel.smi.powerW.map { String(format: "%.1f W", $0) }
+                        ?? (viewModel.smi.source == .iokit ? "IOKit" : "—"),
                     progress: min(max((temp - 20) / 75.0, 0), 1),
                     tint: tempTint,
                     size: 84
@@ -53,7 +54,9 @@ struct MenuBarPopoverView: View {
                     title: l.t("Tải GPU", "GPU Load"),
                     valueText: viewModel.smi.gpuUtilPct.map { "\($0)" } ?? "—",
                     unitText: "%",
-                    subText: viewModel.smi.graphicsClockMHz.map { "\($0) MHz" } ?? "—",
+                    subText: viewModel.smi.graphicsClockMHz.map { "\($0) MHz" }
+                        ?? viewModel.smi.memoryUtilPct.map { "Mem \($0)%" }
+                        ?? "—",
                     progress: min(max(util / 100.0, 0), 1),
                     tint: Color.white.opacity(0.75),
                     size: 84

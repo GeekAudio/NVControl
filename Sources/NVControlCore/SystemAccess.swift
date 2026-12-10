@@ -99,6 +99,21 @@ public enum SystemAccess {
         for path in smiCandidatePaths where fm.isExecutableFile(atPath: path) {
             return path
         }
+        var bundledCandidates: [String] = [
+            Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/nvmtl-smi").path
+        ]
+        if let execURL = Bundle.main.executableURL {
+            let relativeHelper = execURL
+                .deletingLastPathComponent()
+                .deletingLastPathComponent()
+                .appendingPathComponent("Helpers/nvmtl-smi").path
+            if !bundledCandidates.contains(relativeHelper) {
+                bundledCandidates.append(relativeHelper)
+            }
+        }
+        for path in bundledCandidates where fm.isExecutableFile(atPath: path) {
+            return path
+        }
         return nil
     }
 
@@ -427,11 +442,45 @@ public enum SystemAccess {
         }
     }
 
+    public static func readIOKitGpuTelemetry() -> SmiSnapshot {
+        for serviceName in ["NVAccel", "IOAccelerator"] {
+            guard let matching = IOServiceMatching(serviceName) else { continue }
+            var iter: io_iterator_t = 0
+            guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) == KERN_SUCCESS else {
+                continue
+            }
+            defer { IOObjectRelease(iter) }
+            while true {
+                let service = IOIteratorNext(iter)
+                if service == IO_OBJECT_NULL { break }
+                defer { IOObjectRelease(service) }
+                if serviceName == "IOAccelerator" {
+                    let ioClass = IORegistryEntryCreateCFProperty(service, "IOClass" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
+                    let metalPlugin = IORegistryEntryCreateCFProperty(service, "MetalPluginClassName" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String
+                    if ioClass != "NVAccel" && metalPlugin != "NVMTLDevice" {
+                        continue
+                    }
+                }
+                guard let prop = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue(),
+                      let dict = prop as? [String: Any] else {
+                    continue
+                }
+                let parsed = TelemetryParsers.parseIOKitPerformanceStatistics(dict)
+                if parsed.available {
+                    return parsed
+                }
+            }
+        }
+        return SmiSnapshot()
+    }
+
     public static func pollSmi(smiPath: String? = nil, gpuIndex: Int = 0) async -> SmiSnapshot {
-        guard let smi = smiPath ?? locateSmiBinary() else { return SmiSnapshot() }
+        let iokit = readIOKitGpuTelemetry()
+        guard let smi = smiPath ?? locateSmiBinary() else { return iokit }
         let res = await runProcess(executable: smi, arguments: ["\(gpuIndex)"], timeoutSeconds: 4.5)
-        guard res.exitCode == 0 else { return SmiSnapshot() }
-        return TelemetryParsers.parseSmiOutput(res.stdout)
+        guard res.exitCode == 0 else { return iokit }
+        let rusd = TelemetryParsers.parseSmiOutput(res.stdout)
+        return rusd.available ? rusd.merged(withFallback: iokit) : iokit
     }
 
     public static func readBootArgs() async -> String {
@@ -673,14 +722,20 @@ public enum SystemAccess {
             ""
         ]
 
-        lines.append("--- Live Telemetry (nvmtl-smi) ---")
+        let telemetryHeader: String
+        switch smi.source {
+        case .rusd: telemetryHeader = "--- Live Telemetry (RUSD / nvmtl-smi) ---"
+        case .iokit: telemetryHeader = "--- Live Telemetry (IOKit NVAccel PerformanceStatistics) ---"
+        case .none: telemetryHeader = "--- Live Telemetry ---"
+        }
+        lines.append(telemetryHeader)
         if smi.available {
             lines.append("Temp: \(smi.temperatureC.map { String(format: "%.1f C", $0) } ?? "n/a")")
             lines.append("Power: \(smi.powerW.map { String(format: "%.1f W", $0) } ?? "n/a") / Enforced: \(smi.powerLimitEnforcedW.map { String(format: "%.1f W", $0) } ?? "n/a")")
             lines.append("Clocks: Graphics \(smi.graphicsClockMHz.map(String.init) ?? "n/a") MHz, Memory \(smi.memoryClockMHz.map(String.init) ?? "n/a") MHz, P-State \(smi.pstate ?? "n/a")")
             lines.append("Util: GPU \(smi.gpuUtilPct.map { "\($0)%" } ?? "n/a"), Mem \(smi.memoryUtilPct.map { "\($0)%" } ?? "n/a"), NVENC \(smi.nvencUtilPct.map { "\($0)%" } ?? "n/a"), NVDEC \(smi.nvdecUtilPct.map { "\($0)%" } ?? "n/a")")
         } else {
-            lines.append("nvmtl-smi unavailable or driver not attached")
+            lines.append("GPU telemetry unavailable (no RUSD or IOKit PerformanceStatistics)")
         }
         lines.append("")
 

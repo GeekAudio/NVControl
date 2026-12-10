@@ -64,6 +64,12 @@ public struct ThrottleReason: Identifiable, Hashable, Sendable {
     public var id: UInt32 { mask }
 }
 
+public enum TelemetrySource: String, Equatable, Sendable {
+    case none
+    case iokit
+    case rusd
+}
+
 public struct SmiSnapshot: Equatable, Sendable {
     public var temperatureC: Double?
     public var powerW: Double?
@@ -84,8 +90,40 @@ public struct SmiSnapshot: Equatable, Sendable {
     public var fanRPM: Int?
     public var tgpSummary: String?
     public var available: Bool = false
+    public var source: TelemetrySource = .none
 
     public init() {}
+
+    public func merged(withFallback fallback: SmiSnapshot) -> SmiSnapshot {
+        var out = self
+        if out.temperatureC == nil { out.temperatureC = fallback.temperatureC }
+        if out.powerW == nil { out.powerW = fallback.powerW }
+        if out.powerLimitRequestedW == nil { out.powerLimitRequestedW = fallback.powerLimitRequestedW }
+        if out.powerLimitEnforcedW == nil { out.powerLimitEnforcedW = fallback.powerLimitEnforcedW }
+        if out.graphicsClockMHz == nil { out.graphicsClockMHz = fallback.graphicsClockMHz }
+        if out.graphicsTargetMHz == nil { out.graphicsTargetMHz = fallback.graphicsTargetMHz }
+        if out.memoryClockMHz == nil { out.memoryClockMHz = fallback.memoryClockMHz }
+        if out.memoryTargetMHz == nil { out.memoryTargetMHz = fallback.memoryTargetMHz }
+        if out.videoClockMHz == nil { out.videoClockMHz = fallback.videoClockMHz }
+        if out.smClockMHz == nil { out.smClockMHz = fallback.smClockMHz }
+        if out.pstate == nil { out.pstate = fallback.pstate }
+        if out.gpuUtilPct == nil { out.gpuUtilPct = fallback.gpuUtilPct }
+        if out.memoryUtilPct == nil { out.memoryUtilPct = fallback.memoryUtilPct }
+        if out.nvencUtilPct == nil { out.nvencUtilPct = fallback.nvencUtilPct }
+        if out.nvdecUtilPct == nil { out.nvdecUtilPct = fallback.nvdecUtilPct }
+        if out.throttleMask == nil { out.throttleMask = fallback.throttleMask }
+        if out.fanRPM == nil { out.fanRPM = fallback.fanRPM }
+        if out.tgpSummary == nil { out.tgpSummary = fallback.tgpSummary }
+        out.available = self.available || fallback.available
+        if self.source == .rusd || fallback.source == .rusd {
+            out.source = .rusd
+        } else if out.available {
+            out.source = .iokit
+        } else {
+            out.source = .none
+        }
+        return out
+    }
 
     public var decodedThrottleReasons: [ThrottleReason] {
         guard let mask = throttleMask, mask != 0 else { return [] }
@@ -180,6 +218,59 @@ public struct GpuHardwareInfo: Equatable, Sendable {
     public var isSmallBar: Bool {
         guard let bar1 = bar1SizeMB, bar1 > 0, recommendedVramMB > 0 else { return false }
         return bar1 < recommendedVramMB
+    }
+
+    public var displayName: String {
+        Self.formatDisplayName(name).full
+    }
+
+    public var shortDisplayName: String {
+        Self.formatDisplayName(name).short
+    }
+
+    public var chipCodename: String? {
+        Self.formatDisplayName(name).chip
+    }
+
+    public static func formatDisplayName(_ raw: String) -> (full: String, short: String, chip: String?) {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasPrefix("("), s.hasSuffix(")") {
+            var depth = 0
+            var closesAtEnd = true
+            for (idx, ch) in s.enumerated() {
+                if ch == "(" { depth += 1 }
+                else if ch == ")" { depth -= 1 }
+                if depth == 0 && idx < s.count - 1 {
+                    closesAtEnd = false
+                    break
+                }
+            }
+            if closesAtEnd && depth == 0 {
+                s = String(s.dropFirst().dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                break
+            }
+        }
+        if s.lowercased().hasPrefix("nvmtl over ") {
+            s = String(s.dropFirst("nvmtl over ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var chip: String? = nil
+        if let open = s.range(of: "(NVK ", options: [.caseInsensitive, .backwards]),
+           let close = s[open.lowerBound...].firstIndex(of: ")") {
+            let inside = s[s.index(after: open.lowerBound)..<close].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !inside.isEmpty { chip = inside }
+            s.removeSubrange(open.lowerBound...close)
+            s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if s.isEmpty { s = raw.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var short = s
+        for prefix in ["NVIDIA GeForce ", "NVIDIA "] {
+            if short.hasPrefix(prefix) {
+                short = String(short.dropFirst(prefix.count))
+                break
+            }
+        }
+        return (s, short, chip)
     }
 
     public init() {}
@@ -312,6 +403,54 @@ public enum TelemetryParsers {
             default:
                 break
             }
+        }
+        if snap.available {
+            snap.source = .rusd
+        }
+        return snap
+    }
+
+    public static func parseIOKitPerformanceStatistics(_ dict: [String: Any]) -> SmiSnapshot {
+        var snap = SmiSnapshot()
+
+        func intVal(_ key: String) -> Int? {
+            if let num = dict[key] as? NSNumber { return num.intValue }
+            if let i = dict[key] as? Int { return i }
+            if let u = dict[key] as? UInt64 { return Int(clamping: u) }
+            if let u = dict[key] as? UInt32 { return Int(u) }
+            return nil
+        }
+
+        func doubleVal(_ key: String) -> Double? {
+            if let num = dict[key] as? NSNumber { return num.doubleValue }
+            if let d = dict[key] as? Double { return d }
+            if let i = dict[key] as? Int { return Double(i) }
+            return nil
+        }
+
+        if let t = doubleVal("Temperature(C)"), t >= 1.0 && t <= 130.0 {
+            snap.temperatureC = t
+            snap.available = true
+        }
+        if let core = intVal("Device Utilization %") ?? intVal("GPU Core Utilization %"), (0...100).contains(core) {
+            snap.gpuUtilPct = core
+            snap.available = true
+        }
+        if let mem = intVal("GPU Memory Utilization %"), (0...100).contains(mem) {
+            snap.memoryUtilPct = mem
+            snap.available = true
+        }
+        if let enc = intVal("GPU Video Engine Utilization %"), (0...100).contains(enc) {
+            snap.nvencUtilPct = enc
+            snap.available = true
+        }
+        if let dec = intVal("GPU Video Decode Utilization %"), (0...100).contains(dec) {
+            snap.nvdecUtilPct = dec
+            snap.available = true
+        }
+
+        if snap.available {
+            snap.source = .iokit
         }
         return snap
     }

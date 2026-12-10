@@ -120,6 +120,7 @@ struct StatusPill: View {
         .padding(.vertical, 3)
         .foregroundStyle(tone.fg)
         .background(tone.bg, in: Capsule())
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
@@ -149,10 +150,12 @@ struct ProPillSelector: View {
                     }
                 } label: {
                     Text(opt.label)
-                        .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                        .font(.system(size: 11, weight: active ? .semibold : .regular))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(active ? NVTheme.textPrimary : NVTheme.textSecondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
+                        .padding(.horizontal, 8.5)
+                        .padding(.vertical, 4.5)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(active ? NVTheme.controlActive : Color.clear)
@@ -162,6 +165,7 @@ struct ProPillSelector: View {
                 .buttonStyle(.plain)
             }
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(3)
         .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(

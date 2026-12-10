@@ -62,18 +62,32 @@ struct MainWindowView: View {
                     Circle()
                         .fill(viewModel.smi.available || viewModel.kernel.wiredPages > 0 ? NVTheme.accent : NVTheme.warning)
                         .frame(width: 6.5, height: 6.5)
-                    Text(viewModel.gpuInfo.name.replacingOccurrences(of: "NVIDIA GeForce ", with: ""))
+                    Text(viewModel.gpuInfo.shortDisplayName)
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(NVTheme.textPrimary)
                         .lineLimit(1)
                 }
 
-                HStack(spacing: 10) {
+                HStack(spacing: 8) {
                     Text(viewModel.smi.temperatureC.map { String(format: "%.0f°C", $0) } ?? "—")
                     Text("·").foregroundStyle(NVTheme.textTertiary)
-                    Text(viewModel.smi.powerW.map { String(format: "%.0fW", $0) } ?? "—")
+                    if let power = viewModel.smi.powerW {
+                        Text(String(format: "%.0fW", power))
+                    } else if let util = viewModel.smi.gpuUtilPct {
+                        Text("\(util)%")
+                    } else {
+                        Text("—")
+                    }
                     Text("·").foregroundStyle(NVTheme.textTertiary)
-                    Text(viewModel.smi.pstate ?? "—")
+                    if let ps = viewModel.smi.pstate {
+                        Text(ps)
+                    } else if viewModel.smi.powerW != nil, let util = viewModel.smi.gpuUtilPct {
+                        Text("\(util)%")
+                    } else if let mem = viewModel.smi.memoryUtilPct {
+                        Text("M \(mem)%")
+                    } else {
+                        Text("—")
+                    }
                 }
                 .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
                 .foregroundStyle(NVTheme.textSecondary)

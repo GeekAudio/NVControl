@@ -139,7 +139,7 @@ drawCenteredText(
     color: CGColor(red: 0.64, green: 0.68, blue: 0.74, alpha: 1.0)
 )
 drawCenteredText(
-    "v\(version)  ·  NVIDIA Control Panel for macOS (RTX 20 / 30 / 40 / 50)",
+    "v\(version)  ·  NVIDIA Control Panel for macOS (GTX 16 / RTX 20–50)",
     y: 78,
     size: 19,
     weight: nil,

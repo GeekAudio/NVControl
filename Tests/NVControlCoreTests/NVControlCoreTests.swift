@@ -468,4 +468,56 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertFalse(SystemAccess.allowedZinkEnvKeys.contains("DYLD_INSERT_LIBRARIES"))
         XCTAssertTrue(LiveZinkControls(skipFlushEvery: "1").hasAnyOverride)
     }
+
+    func testIOKitTelemetryFallbackAndGpuDisplayNameFormatting() {
+        let iokitDict: [String: Any] = [
+            "Temperature(C)": NSNumber(value: 52),
+            "Device Utilization %": NSNumber(value: 37),
+            "GPU Memory Utilization %": NSNumber(value: 14),
+            "GPU Video Engine Utilization %": NSNumber(value: 0),
+            "GPU Video Decode Utilization %": NSNumber(value: 8)
+        ]
+        let iokitSnap = TelemetryParsers.parseIOKitPerformanceStatistics(iokitDict)
+        XCTAssertTrue(iokitSnap.available)
+        XCTAssertEqual(iokitSnap.source, .iokit)
+        XCTAssertEqual(iokitSnap.temperatureC, 52.0)
+        XCTAssertEqual(iokitSnap.gpuUtilPct, 37)
+        XCTAssertEqual(iokitSnap.memoryUtilPct, 14)
+        XCTAssertEqual(iokitSnap.nvencUtilPct, 0)
+        XCTAssertEqual(iokitSnap.nvdecUtilPct, 8)
+
+        // RUSD snapshot missing temp/util merges cleanly with IOKit fallback
+        var partialRusd = SmiSnapshot()
+        partialRusd.available = true
+        partialRusd.source = .rusd
+        partialRusd.powerW = 45.2
+        partialRusd.graphicsClockMHz = 1860
+        let merged = partialRusd.merged(withFallback: iokitSnap)
+        XCTAssertEqual(merged.source, .rusd)
+        XCTAssertEqual(merged.powerW, 45.2)
+        XCTAssertEqual(merged.graphicsClockMHz, 1860)
+        XCTAssertEqual(merged.temperatureC, 52.0)
+        XCTAssertEqual(merged.gpuUtilPct, 37)
+
+        // Out-of-range temperature (0 or 999) is ignored
+        let bad = TelemetryParsers.parseIOKitPerformanceStatistics(["Temperature(C)": NSNumber(value: 0)])
+        XCTAssertFalse(bad.available)
+        XCTAssertNil(bad.temperatureC)
+
+        // GPU Display Name Formatting strips (NVMTL over ...) wrapper and extracts NVK chip codename
+        let fmt1 = GpuHardwareInfo.formatDisplayName("(NVMTL over NVIDIA GeForce RTX 2060 SUPER (NVK TU106-A))")
+        XCTAssertEqual(fmt1.full, "NVIDIA GeForce RTX 2060 SUPER")
+        XCTAssertEqual(fmt1.short, "RTX 2060 SUPER")
+        XCTAssertEqual(fmt1.chip, "NVK TU106-A")
+
+        let fmt2 = GpuHardwareInfo.formatDisplayName("NVIDIA GeForce RTX 4050 Laptop GPU (NVK AD107-B)")
+        XCTAssertEqual(fmt2.full, "NVIDIA GeForce RTX 4050 Laptop GPU")
+        XCTAssertEqual(fmt2.short, "RTX 4050 Laptop GPU")
+        XCTAssertEqual(fmt2.chip, "NVK AD107-B")
+
+        let fmt3 = GpuHardwareInfo.formatDisplayName("NVIDIA GeForce GTX 1660 Ti")
+        XCTAssertEqual(fmt3.full, "NVIDIA GeForce GTX 1660 Ti")
+        XCTAssertEqual(fmt3.short, "GTX 1660 Ti")
+        XCTAssertNil(fmt3.chip)
+    }
 }

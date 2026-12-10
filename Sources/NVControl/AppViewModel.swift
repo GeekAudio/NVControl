@@ -180,6 +180,8 @@ final class AppViewModel {
 
     private var telemetryTask: Task<Void, Never>?
     private var smiTask: Task<Void, Never>?
+    private var latestRusdSnap: SmiSnapshot?
+    private var rusdConsecutiveFailures: Int = 0
     private var demoProcess: Process?
     private var demoProcessMode: GPUDemoMode?
     private var appIconCache: [String: NSImage?] = [:]
@@ -297,6 +299,10 @@ final class AppViewModel {
     func start() {
         gpuInfo = SystemAccess.readGpuHardwareInfo()
         smiPath = SystemAccess.locateSmiBinary()
+        let initialIokit = SystemAccess.readIOKitGpuTelemetry()
+        if initialIokit.available {
+            smi = initialIokit
+        }
         refreshDisplays()
         Task {
             await reloadConfigAndSystem()
@@ -402,6 +408,15 @@ final class AppViewModel {
                 if self.kernel != k {
                     self.kernel = k
                 }
+                let iokit = SystemAccess.readIOKitGpuTelemetry()
+                if let rusd = self.latestRusdSnap, rusd.available {
+                    let merged = rusd.merged(withFallback: iokit)
+                    if self.smi != merged {
+                        self.smi = merged
+                    }
+                } else if iokit.available, self.smi != iokit {
+                    self.smi = iokit
+                }
                 if self.isMainWindowVisible {
                     self.appendHistorySample()
                 }
@@ -418,13 +433,24 @@ final class AppViewModel {
                 while !Task.isCancelled {
                     guard let self else { return }
                     let snap = await SystemAccess.pollSmi(smiPath: self.smiPath, gpuIndex: 0)
-                    if snap.available, self.smi != snap {
-                        self.smi = snap
+                    if snap.source == .rusd {
+                        self.rusdConsecutiveFailures = 0
+                        self.latestRusdSnap = snap
+                        if self.smi != snap {
+                            self.smi = snap
+                        }
+                    } else {
+                        self.rusdConsecutiveFailures += 1
+                        self.latestRusdSnap = nil
+                        if snap.available, self.smi != snap {
+                            self.smi = snap
+                        }
                     }
                     self.pushMenuBarUpdateIfNeeded()
-                    let interval = self.isActivelyDisplayed
+                    let baseInterval = self.isActivelyDisplayed
                         ? self.pollMode.activeSmiSeconds
                         : max(self.pollMode.activeSmiSeconds * 2.0, 6.0)
+                    let interval = self.rusdConsecutiveFailures >= 3 ? max(baseInterval, 30.0) : baseInterval
                     try? await Task.sleep(for: .seconds(interval))
                 }
             }

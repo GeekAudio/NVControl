@@ -25,7 +25,7 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 
 ### Live Telemetry & Menu Bar Monitor
 - Automatic hardware discovery via Metal (`MTLCopyAllDevices`) + `nvmtl-smi` across any NVIDIA Turing / Ampere / Ada / Hopper / Blackwell GPU (desktop, laptop TGP, Quadro/Workstation, and Multi-GPU).
-- Real-time **GPU Temperature, Power Draw / TGP Limit, GPU / Memory / NVENC / NVDEC %, Graphics / Memory / Video / SM Clocks, P-State, Fan RPM, and decoded Throttle Reasons** via `nvmtl-smi`.
+- **Dual-Layer Out-of-the-Box Telemetry:** Ships with a **bundled portable `nvmtl-smi` helper** (`Contents/Helpers/nvmtl-smi`) for full RUSD sensors (**GPU Temperature, Power Draw / TGP Limit, GPU / Memory / NVENC / NVDEC %, Graphics / Memory / Video / SM Clocks, P-State, Fan RPM, Throttle Reasons**) **plus** an always-on **native IOKit `NVAccel` (`PerformanceStatistics`) fallback** so Temperature & GPU Core/Memory/Video Load work automatically on every machine even without external tools.
 - Zero-overhead native `sysctl` monitoring for **NVRM Wired RAM** (`debug.nvrm_sys_wired_pages` / peak / cap / refused), **NVRMFB Mapped VRAM & VRAM Pre-Zero Pool** (`v3.4+` hit rate & pool size), compositor display flip latency, Surface GPU timeouts, Notebook TGP Boost state, and macOS Swap. Works cleanly even on upstream installs without `nvmtl-smi`.
 - Adaptive background polling (`0.0%` idle CPU) with **On Demand (`Chỉ khi mở`)** zero-overhead gaming mode & window occlusion detection (pauses `nvmtl-smi` and `sysctl` completely when hidden or covered by fullscreen games), 4 Menu Bar readout modes, **Launch at Login** (`SMAppService`), and built-in **GitHub Release Auto-Check Updates**.
 
@@ -70,7 +70,7 @@ curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-
 ## Build from Source
 
 ```bash
-# Run unit tests (22 XCTest cases)
+# Run unit tests (23 XCTest cases)
 swift test
 
 # Build & sign NVControl.app bundle into dist/NVControl.app
