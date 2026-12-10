@@ -1,3 +1,4 @@
+import AppKit
 import NVControlCore
 import SwiftUI
 
@@ -8,6 +9,8 @@ struct ProgramsView: View {
     @State private var newNvdecApp: String = ""
     @State private var newCardApp: String = ""
     @State private var newCardIndex: Int = 0
+
+    private var l: L10n { viewModel.l10n }
 
     private var parsedFps: (globalLimit: Int, appRules: [FpsRule]) {
         ConfigEngine.parseFpsRules(viewModel.value(for: "fps-limit"))
@@ -36,96 +39,141 @@ struct ProgramsView: View {
                 videoCodecSection
                 multiGpuSection
             }
-            .padding(20)
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .padding(.bottom, viewModel.hasPendingChanges ? 84 : 24)
         }
     }
 
     // MARK: - Per-App FPS Limit
 
     private var fpsSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderView(
-                title: "Per-Application Frame Rate Limit (NVMTL_FPS_LIMIT)",
-                subtitle: "Cap frame rates globally or per executable name (10–1000 FPS; 0 = unlimited; WindowServer never capped)",
-                icon: "speedometer"
-            )
-
-            NVCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Default Global FPS Cap")
-                                .font(.callout.weight(.medium))
-                            Text("Applies to all apps not listed below (0 = Unlimited).")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Stepper(
-                            value: Binding(
-                                get: { parsedFps.globalLimit },
-                                set: { next in
-                                    let clamped = next < 10 ? 0 : min(next, 1000)
-                                    let encoded = ConfigEngine.encodeFpsRules(globalLimit: clamped, appRules: parsedFps.appRules)
-                                    viewModel.setValue(encoded, for: "fps-limit")
-                                }
-                            ),
-                            in: 0...1000,
-                            step: 10
-                        ) {
-                            Text(parsedFps.globalLimit == 0 ? "Unlimited" : "\(parsedFps.globalLimit) FPS")
-                                .font(.callout.monospacedDigit().weight(.semibold))
-                                .frame(minWidth: 85, alignment: .trailing)
-                        }
+        ProGroupCard(title: l.t("Giới hạn FPS theo từng ứng dụng (NVMTL_FPS_LIMIT)", "Per-Application Frame Rate Limit (NVMTL_FPS_LIMIT)"), icon: "speedometer", accent: NVTheme.emeraldBright) {
+            VStack(alignment: .leading, spacing: 0) {
+                // Global cap row
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.t("Giới hạn FPS mặc định toàn hệ thống", "Default Global FPS Cap"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        Text(l.t("Áp dụng cho mọi app không nằm trong danh sách dưới (WindowServer luôn không bị giới hạn).", "Applies to all apps not listed below (WindowServer is never capped)."))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(NVTheme.textSecondary)
                     }
-
-                    Divider()
-
-                    HStack(spacing: 8) {
-                        TextField("Process name (e.g. Minecraft, java)", text: $newFpsApp)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Pick .app…") {
-                            if let exec = viewModel.pickExecutableNameFromAppBundle() {
-                                newFpsApp = exec
+                    Spacer()
+                    HStack(spacing: 4) {
+                        ForEach([0, 60, 120, 144, 240], id: \.self) { cap in
+                            let active = parsedFps.globalLimit == cap
+                            Button {
+                                let encoded = ConfigEngine.encodeFpsRules(globalLimit: cap, appRules: parsedFps.appRules)
+                                viewModel.setValue(encoded, for: "fps-limit")
+                            } label: {
+                                Text(cap == 0 ? "∞" : "\(cap)")
+                                    .font(.system(size: 11.5, weight: active ? .bold : .medium, design: .rounded))
+                                    .foregroundStyle(active ? Color.black : NVTheme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(active ? NVTheme.emeraldBright : NVTheme.surfaceElevated)
+                                    )
                             }
+                            .buttonStyle(.plain)
                         }
-                        Stepper("\(newFpsValue) FPS", value: $newFpsValue, in: 10...1000, step: 10)
-                            .frame(width: 135)
-                        Button("Add Rule") {
-                            addFpsRule()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(NVTheme.accent)
-                        .disabled(newFpsApp.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
+                }
+                .padding(16)
 
-                    if parsedFps.appRules.isEmpty {
-                        Text("No per-app FPS overrides configured.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(parsedFps.appRules) { rule in
-                            HStack {
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+
+                // Add per-app rule bar
+                HStack(spacing: 8) {
+                    TextField(l.t("Tên tiến trình (vd: Minecraft, java, Cyberpunk2077)", "Process name (e.g. Minecraft, java)"), text: $newFpsApp)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+
+                    Button {
+                        if let exec = viewModel.pickExecutableNameFromAppBundle() {
+                            newFpsApp = exec
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "folder.badge.plus")
+                                .font(.system(size: 11))
+                            Text(l.t("Chọn .app…", "Pick .app…"))
+                                .font(.system(size: 12, weight: .medium))
+                        }
+                        .foregroundStyle(NVTheme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Stepper("\(newFpsValue) FPS", value: $newFpsValue, in: 10...1000, step: 10)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                        .frame(width: 132)
+
+                    Button {
+                        addFpsRule()
+                    } label: {
+                        Text(l.t("Thêm", "Add"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color.black)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(NVTheme.emeraldBright, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(newFpsApp.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .padding(16)
+
+                if parsedFps.appRules.isEmpty {
+                    Text(l.t("Chưa có quy tắc FPS riêng cho ứng dụng nào.", "No per-app FPS overrides configured yet."))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textTertiary)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 16)
+                } else {
+                    ForEach(parsedFps.appRules) { rule in
+                        Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                        HStack(spacing: 12) {
+                            if let icon = viewModel.iconForProcessName(rule.appName) {
+                                Image(nsImage: icon)
+                                    .resizable()
+                                    .frame(width: 24, height: 24)
+                            } else {
                                 Image(systemName: "app.fill")
-                                    .foregroundStyle(NVTheme.accent)
-                                Text(rule.appName)
-                                    .font(.callout.monospaced())
-                                Spacer()
-                                Text(rule.limit == 0 ? "Unlimited" : "\(rule.limit) FPS")
-                                    .font(.callout.monospacedDigit().weight(.semibold))
-                                Button(role: .destructive) {
-                                    var next = parsedFps.appRules
-                                    next.removeAll { $0.appName == rule.appName }
-                                    let encoded = ConfigEngine.encodeFpsRules(globalLimit: parsedFps.globalLimit, appRules: next)
-                                    viewModel.setValue(encoded, for: "fps-limit")
-                                } label: {
-                                    Image(systemName: "trash")
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(NVTheme.emeraldBright)
+                                    .frame(width: 24, height: 24)
+                                    .background(NVTheme.emeraldSoft, in: RoundedRectangle(cornerRadius: 6))
                             }
-                            .padding(.vertical, 4)
+                            Text(rule.appName)
+                                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            Spacer()
+                            StatusPill(text: rule.limit == 0 ? l.t("Không giới hạn", "Unlimited") : "\(rule.limit) FPS", color: NVTheme.emeraldBright)
+                            Button {
+                                var next = parsedFps.appRules
+                                next.removeAll { $0.appName == rule.appName }
+                                let encoded = ConfigEngine.encodeFpsRules(globalLimit: parsedFps.globalLimit, appRules: next)
+                                viewModel.setValue(encoded, for: "fps-limit")
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(NVTheme.textSecondary)
+                            }
+                            .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
                     }
                 }
             }
@@ -142,71 +190,96 @@ struct ProgramsView: View {
         newFpsApp = ""
     }
 
-    // MARK: - Sandboxed NVDEC Allowlist
+    // MARK: - Sandbox NVDEC
 
     private var nvdecSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderView(
-                title: "Hardware Video Decode Allowlist (NVMTL_SANDBOX_NVDEC)",
-                subtitle: "Sandboxed apps permitted to use NVIDIA NVDEC hardware video decoding in-process",
-                icon: "film.fill"
-            )
+        ProGroupCard(title: l.t("Giải mã Video GPU cho App Sandbox (NVMTL_SANDBOX_NVDEC)", "Sandboxed Hardware Video Decode Allowlist"), icon: "film.fill", accent: NVTheme.cyan) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    TextField(l.t("Tên tiến trình (vd: Stremio, IINA)", "Process name (e.g. Stremio, IINA)"), text: $newNvdecApp)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
 
-            NVCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        TextField("Process name (e.g. Stremio, IINA)", text: $newNvdecApp)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Pick .app…") {
-                            if let exec = viewModel.pickExecutableNameFromAppBundle() {
-                                newNvdecApp = exec
-                            }
+                    Button {
+                        if let exec = viewModel.pickExecutableNameFromAppBundle() {
+                            newNvdecApp = exec
                         }
-                        Button("Add App") {
-                            let name = newNvdecApp.trimmingCharacters(in: .whitespaces)
-                            guard !name.isEmpty else { return }
-                            var next = sandboxNvdecList
-                            if !next.contains(name) { next.append(name) }
-                            viewModel.setValue(next.joined(separator: ","), for: "sandbox-nvdec")
-                            newNvdecApp = ""
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(NVTheme.accent)
-                        .disabled(newNvdecApp.trimmingCharacters(in: .whitespaces).isEmpty)
+                    } label: {
+                        Text(l.t("Chọn .app…", "Pick .app…"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
                     }
+                    .buttonStyle(.plain)
 
-                    if sandboxNvdecList.isEmpty {
-                        Text("No sandboxed apps currently allowlisted.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        FlowChipRow(items: sandboxNvdecList) { item in
-                            let next = sandboxNvdecList.filter { $0 != item }
-                            viewModel.setValue(next.isEmpty ? nil : next.joined(separator: ","), for: "sandbox-nvdec")
+                    Button {
+                        let name = newNvdecApp.trimmingCharacters(in: .whitespaces)
+                        guard !name.isEmpty else { return }
+                        var next = sandboxNvdecList
+                        if !next.contains(name) { next.append(name) }
+                        viewModel.setValue(next.joined(separator: ","), for: "sandbox-nvdec")
+                        newNvdecApp = ""
+                    } label: {
+                        Text(l.t("Thêm app", "Add App"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color.black)
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 7)
+                            .background(NVTheme.cyan, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(newNvdecApp.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+
+                if sandboxNvdecList.isEmpty {
+                    Text(l.t("Chưa có ứng dụng Sandbox nào trong danh sách.", "No sandboxed apps currently allowlisted."))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textTertiary)
+                } else {
+                    HStack(spacing: 8) {
+                        ForEach(sandboxNvdecList, id: \.self) { item in
+                            HStack(spacing: 6) {
+                                Text(item)
+                                    .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                Button {
+                                    let next = sandboxNvdecList.filter { $0 != item }
+                                    viewModel.setValue(next.isEmpty ? nil : next.joined(separator: ","), for: "sandbox-nvdec")
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 11))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .foregroundStyle(NVTheme.cyan)
+                            .background(NVTheme.cyan.opacity(0.14), in: Capsule())
+                            .overlay(Capsule().strokeBorder(NVTheme.cyan.opacity(0.3), lineWidth: 0.75))
                         }
+                        Spacer()
                     }
                 }
             }
+            .padding(16)
         }
     }
 
     // MARK: - Video Codecs
 
     private var videoCodecSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderView(
-                title: "Video Hardware Acceleration",
-                subtitle: "Bundled VideoToolbox NVENC & WebKit NVDEC settings in nvrm610.conf",
-                icon: "play.rectangle.fill"
-            )
-
-            NVCard {
-                VStack(spacing: 0) {
-                    ForEach(Array(videoToggles.enumerated()), id: \.element.id) { idx, desc in
-                        SettingRowView(descriptor: desc, viewModel: viewModel)
-                        if idx < videoToggles.count - 1 {
-                            Divider().padding(.vertical, 8)
-                        }
+        ProGroupCard(title: l.t("Bộ giải mã & mã hóa Video phần cứng", "Hardware Video Codecs"), icon: "play.rectangle.fill", accent: NVTheme.violet) {
+            VStack(spacing: 0) {
+                ForEach(Array(videoToggles.enumerated()), id: \.element.id) { idx, desc in
+                    ProSettingRow(descriptor: desc, viewModel: viewModel)
+                    if idx < videoToggles.count - 1 {
+                        Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
                     }
                 }
             }
@@ -216,95 +289,86 @@ struct ProgramsView: View {
     // MARK: - Multi-GPU Card Assignment
 
     private var multiGpuSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeaderView(
-                title: "Multi-GPU Assignment (NVMTL_CARD)",
-                subtitle: "Route specific apps to a secondary NVIDIA GPU (0 = primary, 1..7 = secondary)",
-                icon: "square.stack.3d.up.fill"
-            )
+        ProGroupCard(title: l.t("Phân bổ đa GPU theo ứng dụng (NVMTL_CARD)", "Multi-GPU Assignment (NVMTL_CARD)"), icon: "square.stack.3d.up.fill", accent: NVTheme.amber) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    TextField(l.t("Tên tiến trình (vd: Blender)", "Process name (e.g. Blender)"), text: $newCardApp)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
 
-            NVCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        TextField("Process name (e.g. Blender)", text: $newCardApp)
-                            .textFieldStyle(.roundedBorder)
-                        Button("Pick .app…") {
-                            if let exec = viewModel.pickExecutableNameFromAppBundle() {
-                                newCardApp = exec
-                            }
-                        }
-                        Picker("GPU", selection: $newCardIndex) {
-                            ForEach(0..<8, id: \.self) { idx in
-                                Text("GPU \(idx)").tag(idx)
-                            }
-                        }
-                        .frame(width: 110)
-                        Button("Assign") {
-                            let name = newCardApp.trimmingCharacters(in: .whitespaces)
-                            guard !name.isEmpty else { return }
-                            var next = parsedCards.appRules.filter { $0.appName != name }
-                            next.append(CardRule(appName: name, gpuIndex: newCardIndex))
-                            let encoded = ConfigEngine.encodeCardRules(globalCard: parsedCards.globalCard, appRules: next)
-                            viewModel.setValue(encoded, for: "card")
-                            newCardApp = ""
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(newCardApp.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-
-                    if parsedCards.appRules.isEmpty {
-                        Text("All apps use the primary GPU (0).")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(parsedCards.appRules) { rule in
-                            HStack {
-                                Text(rule.appName)
-                                    .font(.callout.monospaced())
-                                Spacer()
-                                StatusPill(text: "GPU \(rule.gpuIndex)", color: NVTheme.cyan)
-                                Button {
-                                    let next = parsedCards.appRules.filter { $0.appName != rule.appName }
-                                    let encoded = ConfigEngine.encodeCardRules(globalCard: parsedCards.globalCard, appRules: next)
-                                    viewModel.setValue(encoded, for: "card")
-                                } label: {
-                                    Image(systemName: "trash")
-                                }
-                                .buttonStyle(.plain)
-                                .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private struct FlowChipRow: View {
-    let items: [String]
-    let onRemove: (String) -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(items, id: \.self) { item in
-                HStack(spacing: 6) {
-                    Text(item)
-                        .font(.caption.monospaced())
                     Button {
-                        onRemove(item)
+                        if let exec = viewModel.pickExecutableNameFromAppBundle() {
+                            newCardApp = exec
+                        }
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.caption2)
+                        Text(l.t("Chọn .app…", "Pick .app…"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
+
+                    Picker("GPU", selection: $newCardIndex) {
+                        ForEach(0..<8, id: \.self) { idx in
+                            Text("GPU \(idx)").tag(idx)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 90)
+
+                    Button {
+                        let name = newCardApp.trimmingCharacters(in: .whitespaces)
+                        guard !name.isEmpty else { return }
+                        var next = parsedCards.appRules.filter { $0.appName != name }
+                        next.append(CardRule(appName: name, gpuIndex: newCardIndex))
+                        let encoded = ConfigEngine.encodeCardRules(globalCard: parsedCards.globalCard, appRules: next)
+                        viewModel.setValue(encoded, for: "card")
+                        newCardApp = ""
+                    } label: {
+                        Text(l.t("Gán GPU", "Assign"))
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Color.black)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(NVTheme.amber, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(newCardApp.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(NVTheme.accentSoft, in: Capsule())
-                .foregroundStyle(NVTheme.accent)
+
+                if parsedCards.appRules.isEmpty {
+                    Text(l.t("Mọi ứng dụng hiện đang chạy trên GPU chính (0).", "All apps currently run on the primary GPU (0)."))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textTertiary)
+                } else {
+                    ForEach(parsedCards.appRules) { rule in
+                        HStack {
+                            Text(rule.appName)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            Spacer()
+                            StatusPill(text: "GPU \(rule.gpuIndex)", color: NVTheme.amber)
+                            Button {
+                                let next = parsedCards.appRules.filter { $0.appName != rule.appName }
+                                let encoded = ConfigEngine.encodeCardRules(globalCard: parsedCards.globalCard, appRules: next)
+                                viewModel.setValue(encoded, for: "card")
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(NVTheme.textSecondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
-            Spacer()
+            .padding(16)
         }
     }
 }

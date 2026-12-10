@@ -5,11 +5,11 @@ import Observation
 import UniformTypeIdentifiers
 
 enum SidebarTab: String, CaseIterable, Identifiable {
-    case dashboard = "Overview"
-    case display = "Display"
-    case performance = "3D & Performance"
-    case programs = "Program Settings"
-    case system = "System & Health"
+    case dashboard
+    case display
+    case performance
+    case programs
+    case system
 
     var id: String { rawValue }
 
@@ -17,18 +17,37 @@ enum SidebarTab: String, CaseIterable, Identifiable {
         switch self {
         case .dashboard: return "gauge.with.dots.needle.67percent"
         case .display: return "display"
-        case .performance: return "cpu.fill"
+        case .performance: return "slider.horizontal.3"
         case .programs: return "square.grid.2x2.fill"
         case .system: return "wrench.and.screwdriver.fill"
         }
     }
 }
 
+enum ChartMetric: String, CaseIterable, Identifiable {
+    case temp
+    case power
+    case util
+    case wired
+
+    var id: String { rawValue }
+}
+
 @MainActor
 @Observable
 final class AppViewModel {
+    private static let langKey = "NVControl.language"
+
     var selectedTab: SidebarTab = .dashboard
+    var selectedChart: ChartMetric = .temp
     var showMenuBarTemp: Bool = true
+    var language: AppLanguage {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: Self.langKey)
+        }
+    }
+
+    var l10n: L10n { L10n(lang: language) }
 
     // Hardware & static snapshots
     var gpuInfo: GpuHardwareInfo = GpuHardwareInfo()
@@ -60,6 +79,15 @@ final class AppViewModel {
     private var telemetryTask: Task<Void, Never>?
     private var smiTask: Task<Void, Never>?
     var onMenuBarUpdate: ((String) -> Void)?
+
+    init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.langKey),
+           let parsed = AppLanguage(rawValue: saved) {
+            self.language = parsed
+        } else {
+            self.language = .vi
+        }
+    }
 
     var presets: [PerformancePreset] {
         DriverPresets.all(for: gpuInfo.architecture)
@@ -209,20 +237,23 @@ final class AppViewModel {
         for desc in DriverCatalog.all {
             draftValues[desc.id] = savedValues[desc.id]
         }
-        showToast("Discarded unsaved edits.", isError: false)
+        showToast(l10n.t("Đã hủy các thay đổi chưa lưu.", "Discarded unsaved edits."), isError: false)
     }
 
     func applyPreset(_ preset: PerformancePreset) {
         for (id, val) in preset.values {
             draftValues[id] = val
         }
-        showToast("Staged preset \"\(preset.name)\". Click Apply Changes to save.", isError: false)
+        let pname = l10n.presetName(preset)
+        showToast(
+            l10n.t("Đã chọn cấu hình \"\(pname)\". Bấm Áp dụng để lưu.", "Staged preset \"\(pname)\". Click Apply to save."),
+            isError: false
+        )
     }
 
     func matchesPreset(_ preset: PerformancePreset) -> Bool {
         for (id, expected) in preset.values {
-            let current = value(for: id)
-            if current != expected {
+            if value(for: id) != expected {
                 return false
             }
         }
@@ -248,14 +279,23 @@ final class AppViewModel {
             showReviewSheet = false
             await reloadConfigAndSystem()
             if plan.needsReboot {
-                showToast("Saved! Reboot macOS to activate updated boot-args.", isError: false)
+                showToast(
+                    l10n.t("Đã lưu! Hãy khởi động lại macOS để áp dụng boot-args mới.", "Saved! Reboot macOS to activate updated boot-args."),
+                    isError: false
+                )
             } else if plan.needsRelogin {
-                showToast("Saved! Relaunch apps (or log out for WindowServer).", isError: false)
+                showToast(
+                    l10n.t("Đã lưu! Mở lại ứng dụng (hoặc đăng xuất lại cho WindowServer).", "Saved! Relaunch apps (or log out for WindowServer)."),
+                    isError: false
+                )
             } else {
-                showToast("Saved! Relaunch apps to use updated settings.", isError: false)
+                showToast(
+                    l10n.t("Đã lưu! Mở lại ứng dụng để dùng cấu hình mới.", "Saved! Relaunch apps to use updated settings."),
+                    isError: false
+                )
             }
         } catch let err as SystemCommandError where err == .cancelledByUser {
-            showToast("Authorization cancelled — no changes written.", isError: false)
+            showToast(l10n.t("Đã hủy xác thực — chưa ghi thay đổi nào.", "Authorization cancelled — no changes written."), isError: false)
         } catch {
             showToast(error.localizedDescription, isError: true)
         }
@@ -267,9 +307,9 @@ final class AppViewModel {
         do {
             try await SystemAccess.clearShaderCaches()
             shaderCacheBytes = SystemAccess.computeShaderCacheBytes()
-            showToast("Cleared shader caches.", isError: false)
+            showToast(l10n.t("Đã dọn sạch bộ nhớ đệm Shader Cache.", "Cleared shader caches."), isError: false)
         } catch let err as SystemCommandError where err == .cancelledByUser {
-            showToast("Cancelled clearing shader cache.", isError: false)
+            showToast(l10n.t("Đã hủy dọn Shader Cache.", "Cancelled clearing shader cache."), isError: false)
         } catch {
             showToast(error.localizedDescription, isError: true)
         }
@@ -282,9 +322,12 @@ final class AppViewModel {
         do {
             try await SystemAccess.runRollbackScript(at: script)
             await reloadConfigAndSystem()
-            showToast("Restored backup \"\(entry.name)\". Reboot if kext was rolled back.", isError: false)
+            showToast(
+                l10n.t("Đã khôi phục bản sao lưu \"\(entry.name)\". Khởi động lại nếu có khôi phục kext.", "Restored backup \"\(entry.name)\". Reboot if kext was rolled back."),
+                isError: false
+            )
         } catch let err as SystemCommandError where err == .cancelledByUser {
-            showToast("Rollback cancelled.", isError: false)
+            showToast(l10n.t("Đã hủy khôi phục.", "Rollback cancelled."), isError: false)
         } catch {
             showToast(error.localizedDescription, isError: true)
         }
@@ -303,20 +346,23 @@ final class AppViewModel {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "nvcontrol-diagnostics.txt"
-        panel.title = "Export Sanitized Diagnostics Report"
+        panel.title = l10n.t("Xuất báo cáo chẩn đoán sạch", "Export Sanitized Diagnostics Report")
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try report.write(to: url, atomically: true, encoding: .utf8)
-                showToast("Exported sanitized report to \(url.lastPathComponent).", isError: false)
+                showToast(
+                    l10n.t("Đã xuất báo cáo sạch ra \(url.lastPathComponent).", "Exported sanitized report to \(url.lastPathComponent)."),
+                    isError: false
+                )
             } catch {
-                showToast("Export failed: \(error.localizedDescription)", isError: true)
+                showToast(error.localizedDescription, isError: true)
             }
         }
     }
 
     func pickExecutableNameFromAppBundle() -> String? {
         let panel = NSOpenPanel()
-        panel.title = "Choose an Application (.app)"
+        panel.title = l10n.t("Chọn ứng dụng (.app)", "Choose an Application (.app)")
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -328,6 +374,18 @@ final class AppViewModel {
             return execName
         }
         return url.deletingPathExtension().lastPathComponent
+    }
+
+    func iconForProcessName(_ name: String) -> NSImage? {
+        let candidates = [
+            "/Applications/\(name).app",
+            "/System/Applications/\(name).app",
+            "\(NSHomeDirectory())/Applications/\(name).app"
+        ]
+        for path in candidates where FileManager.default.fileExists(atPath: path) {
+            return NSWorkspace.shared.icon(forFile: path)
+        }
+        return nil
     }
 
     func showToast(_ message: String, isError: Bool) {

@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        NSApp.appearance = NSAppearance(named: .darkAqua)
         setupMenuBar()
         viewModel.onMenuBarUpdate = { [weak self] text in
             self?.updateStatusTitle(text)
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image = img
             button.imagePosition = .imageLeading
             button.title = " GPU"
-            button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            button.font = .monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
             button.action = #selector(togglePopover(_:))
             button.target = self
         }
@@ -45,7 +46,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let pop = NSPopover()
         pop.behavior = .transient
-        pop.contentSize = NSSize(width: 310, height: 360)
+        pop.appearance = NSAppearance(named: .darkAqua)
+        pop.contentSize = NSSize(width: 340, height: 420)
         pop.contentViewController = NSHostingController(
             rootView: MenuBarPopoverView(
                 viewModel: viewModel,
@@ -86,14 +88,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let content = MainWindowView(viewModel: viewModel)
         let hosting = NSHostingController(rootView: content)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1020, height: 700),
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 730),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         window.title = "NVControl"
-        window.subtitle = "NVIDIA macOS Driver Control Panel"
-        window.minSize = NSSize(width: 860, height: 580)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.backgroundColor = NSColor(red: 0.055, green: 0.067, blue: 0.082, alpha: 1.0)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.minSize = NSSize(width: 900, height: 600)
         window.center()
         window.contentViewController = hosting
         window.isReleasedWhenClosed = false

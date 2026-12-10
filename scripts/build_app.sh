@@ -5,6 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 APP="$DIST/NVControl.app"
 ICONSET="$DIST/AppIcon.iconset"
+ICON_SRC="$ROOT/assets/AppIconSource.jpg"
 
 cd "$ROOT"
 echo "[1/4] Building NVControl (release)..."
@@ -17,18 +18,31 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
-echo "[2/4] Generating macOS AppIcon.icns..."
+echo "[2/4] Generating macOS squircle AppIcon.icns..."
 rm -rf "$APP" "$ICONSET"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ICONSET"
 
-swift - "$DIST/icon_1024.png" <<'SWIFT'
+if [ ! -f "$ICON_SRC" ]; then
+  echo "STOP: icon source image missing at $ICON_SRC" >&2
+  exit 1
+fi
+
+# Mask artwork into official macOS Tahoe/Sequoia continuous squircle with outer Dock margin, soft drop shadow, and subtle top glass rim
+swift - "$ICON_SRC" "$DIST/icon_1024.png" <<'SWIFT'
 import AppKit
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-let outPath = CommandLine.arguments[1]
+let srcPath = CommandLine.arguments[1]
+let outPath = CommandLine.arguments[2]
+guard let srcImg = NSImage(contentsOfFile: srcPath),
+      let cgSrc = srcImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+    fputs("Failed to load source icon image\n", stderr)
+    exit(1)
+}
+
 let px = 1024
 let s = CGFloat(px)
 let cs = CGColorSpaceCreateDeviceRGB()
@@ -41,76 +55,71 @@ let ctx = CGContext(
     space: cs,
     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
 )!
+ctx.interpolationQuality = .high
 
-let inset = s * 0.06
-let rect = CGRect(x: inset, y: inset, width: s - inset * 2, height: s - inset * 2)
-let radius = s * 0.22
-let bgPath = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+// Apple HIG macOS app icon geometry: 824x824 squircle inside 1024x1024 canvas
+let margin = s * 0.098
+let iconRect = CGRect(x: margin, y: margin, width: s - margin * 2, height: s - margin * 2)
+let squircle = NSBezierPath(roundedRect: iconRect, xRadius: iconRect.width * 0.225, yRadius: iconRect.height * 0.225)
 
+func cgPath(from bezier: NSBezierPath) -> CGPath {
+    let path = CGMutablePath()
+    var pts = [NSPoint](repeating: .zero, count: 3)
+    for i in 0..<bezier.elementCount {
+        switch bezier.element(at: i, associatedPoints: &pts) {
+        case .moveTo: path.move(to: pts[0])
+        case .lineTo: path.addLine(to: pts[0])
+        case .curveTo, .cubicCurveTo: path.addCurve(to: pts[2], control1: pts[0], control2: pts[1])
+        case .quadraticCurveTo: path.addQuadCurve(to: pts[1], control: pts[0])
+        case .closePath: path.closeSubpath()
+        @unknown default: break
+        }
+    }
+    return path
+}
+
+let clipPath = cgPath(from: squircle)
+
+// Soft macOS Dock elevation shadow
 ctx.saveGState()
-ctx.addPath(bgPath)
-ctx.clip()
-let bgGrad = CGGradient(
-    colorsSpace: cs,
-    colors: [
-        CGColor(red: 0.08, green: 0.11, blue: 0.10, alpha: 1.0),
-        CGColor(red: 0.14, green: 0.21, blue: 0.12, alpha: 1.0)
-    ] as CFArray,
-    locations: [0.0, 1.0]
-)!
-ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 0, y: s), end: CGPoint(x: s, y: 0), options: [])
-
-let glow = CGGradient(
-    colorsSpace: cs,
-    colors: [
-        CGColor(red: 0.463, green: 0.725, blue: 0.0, alpha: 0.42),
-        CGColor(red: 0.463, green: 0.725, blue: 0.0, alpha: 0.0)
-    ] as CFArray,
-    locations: [0.0, 1.0]
-)!
-ctx.drawRadialGradient(glow, startCenter: CGPoint(x: s * 0.5, y: s * 0.52), startRadius: 0,
-                       endCenter: CGPoint(x: s * 0.5, y: s * 0.52), endRadius: s * 0.46, options: [])
+ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 32, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
+ctx.addPath(clipPath)
+ctx.setFillColor(CGColor(red: 0.06, green: 0.08, blue: 0.10, alpha: 1.0))
+ctx.fillPath()
 ctx.restoreGState()
 
-ctx.addPath(bgPath)
-ctx.setStrokeColor(CGColor(red: 0.463, green: 0.725, blue: 0.0, alpha: 0.6))
-ctx.setLineWidth(s * 0.018)
+// Draw artwork slightly zoomed inside squircle so turbine fills hero space crisply
+ctx.saveGState()
+ctx.addPath(clipPath)
+ctx.clip()
+let zoomInset = iconRect.width * -0.06
+let drawRect = iconRect.insetBy(dx: zoomInset, dy: zoomInset)
+ctx.draw(cgSrc, in: drawRect)
+
+// Top glass reflection rim
+let glassGrad = CGGradient(
+    colorsSpace: cs,
+    colors: [
+        CGColor(red: 1, green: 1, blue: 1, alpha: 0.16),
+        CGColor(red: 1, green: 1, blue: 1, alpha: 0.0)
+    ] as CFArray,
+    locations: [0.0, 1.0]
+)!
+ctx.drawLinearGradient(
+    glassGrad,
+    start: CGPoint(x: iconRect.midX, y: iconRect.maxY),
+    end: CGPoint(x: iconRect.midX, y: iconRect.maxY - iconRect.height * 0.24),
+    options: []
+)
+ctx.restoreGState()
+
+// Crisp metallic inner rim border
+ctx.saveGState()
+ctx.addPath(clipPath)
+ctx.setStrokeColor(CGColor(red: 0.72, green: 0.94, blue: 0.45, alpha: 0.26))
+ctx.setLineWidth(4.0)
 ctx.strokePath()
-
-let center = CGPoint(x: s * 0.5, y: s * 0.47)
-let arcR = s * 0.28
-ctx.setLineCap(.round)
-ctx.setLineWidth(s * 0.065)
-
-ctx.addArc(center: center, radius: arcR, startAngle: .pi * 1.15, endAngle: -.pi * 0.15, clockwise: true)
-ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.16))
-ctx.strokePath()
-
-ctx.addArc(center: center, radius: arcR, startAngle: .pi * 1.15, endAngle: .pi * 0.16, clockwise: true)
-ctx.setStrokeColor(CGColor(red: 0.463, green: 0.725, blue: 0.0, alpha: 1.0))
-ctx.strokePath()
-
-let needleAngle: CGFloat = .pi * 0.24
-ctx.move(to: center)
-ctx.addLine(to: CGPoint(x: center.x + cos(needleAngle) * arcR * 0.82, y: center.y + sin(needleAngle) * arcR * 0.82))
-ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.95))
-ctx.setLineWidth(s * 0.045)
-ctx.strokePath()
-
-let dotR = s * 0.055
-ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.95))
-ctx.fillEllipse(in: CGRect(x: center.x - dotR, y: center.y - dotR, width: dotR * 2, height: dotR * 2))
-
-NSGraphicsContext.saveGraphicsState()
-NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
-let font = NSFont.systemFont(ofSize: s * 0.175, weight: .heavy)
-let str = NSAttributedString(string: "NV", attributes: [
-    .font: font,
-    .foregroundColor: NSColor(calibratedRed: 0.78, green: 0.97, blue: 0.45, alpha: 1.0)
-])
-let sz = str.size()
-str.draw(at: CGPoint(x: (s - sz.width) / 2, y: s * 0.14))
-NSGraphicsContext.restoreGraphicsState()
+ctx.restoreGState()
 
 let cgImg = ctx.makeImage()!
 let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: outPath) as CFURL, UTType.png.identifier as CFString, 1, nil)!
@@ -134,7 +143,6 @@ do
   name="${pair##*:}"
   sips -z "$sz" "$sz" "$DIST/icon_1024.png" --out "$ICONSET/$name" >/dev/null
 done
-rm -f "$DIST/icon_1024.png"
 
 python3 - "$ICONSET" "$APP/Contents/Resources/AppIcon.icns" <<'PY'
 import pathlib, struct, sys
@@ -170,7 +178,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>en</string>
+    <string>vi</string>
     <key>CFBundleExecutable</key>
     <string>NVControl</string>
     <key>CFBundleIconFile</key>
@@ -186,9 +194,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>1.1.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>
