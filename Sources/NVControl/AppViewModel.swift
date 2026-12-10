@@ -578,11 +578,25 @@ final class AppViewModel {
     }
 
     func applyPreset(_ preset: PerformancePreset) {
+        let pname = l10n.presetName(preset)
+        if preset.id != "safe-stock", matchesPreset(preset) {
+            // Clicking an already-active preset toggles it OFF cleanly back to default overrides.
+            for id in preset.values.keys {
+                draftValues[id] = nil
+            }
+            rebuildPlanCache()
+            showToast(
+                l10n.t("Đã tắt cấu hình \"\(pname)\" (về mặc định). Bấm Áp dụng để lưu.",
+                       "Turned off preset \"\(pname)\" (reverted to defaults). Click Apply to save."),
+                isError: false
+            )
+            return
+        }
+
         for (id, val) in preset.values {
             draftValues[id] = val
         }
         rebuildPlanCache()
-        let pname = l10n.presetName(preset)
         showToast(
             l10n.t("Đã chọn cấu hình \"\(pname)\". Bấm Áp dụng để lưu.", "Staged preset \"\(pname)\". Click Apply to save."),
             isError: false

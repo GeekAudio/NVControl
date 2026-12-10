@@ -18,7 +18,7 @@ public struct PerformancePreset: Identifiable, Hashable, Sendable {
 
 public enum DriverPresets {
     public static func all(for arch: GpuArchitecture) -> [PerformancePreset] {
-        var gamingValues: [String: String?] = [
+        let gamingValues: [String: String?] = [
             "color-compression": "1",
             "local-map-sysmem": "apps",
             "shared-vram": "apps",
@@ -31,11 +31,9 @@ public enum DriverPresets {
             "hazard": "apps",
             "hazard-dispatch": "1",
             "image-layout-general": "1",
-            "queue-depth": nil
+            "gdq-dq": arch.supportsGDQ ? "1" : nil,
+            "queue-depth": arch.supportsGDQ ? nil : "6"
         ]
-        if arch.supportsGDQ {
-            gamingValues["gdq-dq"] = "1"
-        }
 
         return [
             PerformancePreset(
@@ -56,7 +54,8 @@ public enum DriverPresets {
                     "hazard": "apps",
                     "hazard-dispatch": "1",
                     "image-layout-general": "1",
-                    "gdq-dq": nil
+                    "gdq-dq": nil,
+                    "queue-depth": nil
                 ]
             ),
             PerformancePreset(
@@ -86,6 +85,7 @@ public enum DriverPresets {
                     "hazard": "apps",
                     "hazard-dispatch": "1",
                     "image-layout-general": "1",
+                    "gdq-dq": nil,
                     "queue-depth": "4"
                 ]
             ),

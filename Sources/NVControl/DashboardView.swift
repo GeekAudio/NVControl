@@ -64,12 +64,21 @@ struct DashboardView: View {
                     Spacer()
 
                     VStack(alignment: .trailing, spacing: 5) {
-                        let healthy = viewModel.kernel.surfaceGpuTimeouts == 0 && viewModel.kernel.refusedWiredAllocs == 0
+                        let timeouts = viewModel.kernel.surfaceGpuTimeouts
+                        let waits = max(viewModel.kernel.surfaceGpuWaits, 1)
+                        let timeoutRatePct = Double(timeouts) / Double(waits) * 100.0
+                        let refused = viewModel.kernel.refusedWiredAllocs
+                        let healthy = refused == 0 && (timeouts < 20 || timeoutRatePct < 0.05)
+                        let healthTooltip = l.t(
+                            "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) lượt chờ (\(String(format: "%.4f", timeoutRatePct))%) · Từ chối Wired RAM: \(refused)",
+                            "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) waits (\(String(format: "%.4f", timeoutRatePct))%) · Refused Wired RAM: \(refused)"
+                        )
                         StatusPill(
                             text: healthy ? l.t("Driver ổn định", "Driver Healthy") : l.t("Cần kiểm tra", "Check Health"),
                             tone: healthy ? .positive : .warning,
                             icon: healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
                         )
+                        .help(healthTooltip)
                         Text(viewModel.smi.available
                              ? l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
                              : (viewModel.smiPath == nil ? l.t("Chưa có nvmtl-smi", "nvmtl-smi missing") : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")))
@@ -372,7 +381,12 @@ struct DashboardView: View {
                                             .foregroundStyle(NVTheme.textPrimary)
                                         Spacer()
                                         if active {
-                                            StatusPill(text: l.t("Đang dùng", "Active"), tone: .positive)
+                                            StatusPill(
+                                                text: preset.id == "safe-stock"
+                                                    ? l.t("Đang dùng", "Active")
+                                                    : l.t("Đang bật · Bấm để tắt", "Active · Click to off"),
+                                                tone: .positive
+                                            )
                                         }
                                     }
                                     Text(l.presetSubtitle(preset, arch: viewModel.gpuInfo.architecture))

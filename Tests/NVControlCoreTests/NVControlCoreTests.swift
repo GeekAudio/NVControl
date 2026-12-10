@@ -310,4 +310,27 @@ final class NVControlCoreTests: XCTestCase {
         let unsafeScheme = #"{"tag_name":"v1.4.0","html_url":"javascript:alert(1)","assets":[]}"#.data(using: .utf8)!
         XCTAssertThrowsError(try UpdateChecker.parseGitHubReleaseJSON(unsafeScheme))
     }
+
+    func testPresetsAreMutuallyExclusiveOnAllArchitectures() {
+        for arch in [GpuArchitecture.turing, .ampere, .ada, .blackwell] {
+            let presets = DriverPresets.all(for: arch)
+            XCTAssertEqual(presets.count, 4)
+            for chosen in presets {
+                var state: [String: String?] = [:]
+                for (k, v) in chosen.values {
+                    state[k] = v
+                }
+                let matched = presets.filter { candidate in
+                    candidate.values.allSatisfy { (k, expected) in
+                        (state[k] ?? nil) == expected
+                    }
+                }
+                XCTAssertEqual(
+                    matched.map(\.id),
+                    [chosen.id],
+                    "Architecture \(arch.rawValue) preset \(chosen.id) must match exclusively, got \(matched.map(\.id))"
+                )
+            }
+        }
+    }
 }

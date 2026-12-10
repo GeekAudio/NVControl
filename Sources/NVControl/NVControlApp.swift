@@ -1,5 +1,8 @@
 import AppKit
+import Darwin
 import SwiftUI
+
+private let kReopenNotificationName = Notification.Name("io.github.xnpty.NVControl.reopenMainWindow")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
@@ -9,12 +12,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
     private var mainWindow: NSWindow?
+    private var singleInstanceLockFD: Int32 = -1
+
+    private func acquireSingleInstanceLock() -> Bool {
+        let lockPath = (NSTemporaryDirectory() as NSString).appendingPathComponent("io.github.xnpty.NVControl.main.lock")
+        let fd = open(lockPath, O_CREAT | O_RDWR, 0o600)
+        guard fd >= 0 else { return true }
+        if flock(fd, LOCK_EX | LOCK_NB) != 0 {
+            close(fd)
+            return false
+        }
+        singleInstanceLockFD = fd
+        return true
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.regular)
         NSApp.appearance = NSAppearance(named: .darkAqua)
 
         if isDemoOnlyProcess {
+            // Keep isolated benchmark child strictly as an accessory process so it NEVER creates
+            // a duplicate Dock icon or leaves a ghost tile in macOS Dock Recent Apps on close.
+            NSApp.setActivationPolicy(.accessory)
             let mode: GPUDemoMode
             if CommandLine.arguments.contains("--demo-rt") {
                 mode = .rtNative
@@ -40,6 +58,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
             return
         }
 
+        // Prevent duplicate main NVControl instances (and duplicate Dock icons):
+        // if another main instance already owns the lock, ask it to reveal its window and exit cleanly.
+        if !acquireSingleInstanceLock() {
+            DistributedNotificationCenter.default().postNotificationName(
+                kReopenNotificationName,
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
+            exit(0)
+        }
+
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleDistributedReopen(_:)),
+            name: kReopenNotificationName,
+            object: nil
+        )
+
         setupMenuBar()
         viewModel.onMenuBarUpdate = { [weak self] text in
             self?.updateStatusTitle(text)
@@ -53,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         }
     }
 
+    @objc private func handleDistributedReopen(_ notification: Notification) {
+        openMainWindow()
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         isDemoOnlyProcess
     }
@@ -61,7 +102,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         if isDemoOnlyProcess {
             standaloneDemo?.closeDemo()
         } else {
+            DistributedNotificationCenter.default().removeObserver(self)
             viewModel.shutdown()
+            if singleInstanceLockFD >= 0 {
+                flock(singleInstanceLockFD, LOCK_UN)
+                close(singleInstanceLockFD)
+                singleInstanceLockFD = -1
+            }
         }
     }
 
@@ -72,10 +119,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         return true
     }
 
-    // MARK: - Adaptive Polling Lifecycle Hooks
+    // MARK: - Adaptive Polling & Dock Lifecycle Hooks
 
     func windowWillClose(_ notification: Notification) {
         viewModel.isMainWindowVisible = false
+        // Tuck cleanly into the Menu Bar when the window closes so macOS never leaves
+        // a second / Recent-Apps NVControl icon lingering in the Dock.
+        if !isDemoOnlyProcess {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     func windowDidMiniaturize(_ notification: Notification) {
@@ -148,6 +200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
     }
 
     func openMainWindow() {
+        NSApp.setActivationPolicy(.regular)
         if let window = mainWindow {
             window.makeKeyAndOrderFront(nil)
             viewModel.isMainWindowVisible = true

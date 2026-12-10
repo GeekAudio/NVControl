@@ -53,11 +53,11 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 
 ## Quick Install (Prebuilt Release)
 
-1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.4.0-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
+1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.4.1-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
 2. **Terminal one-liner:**
 
 ```bash
-curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.4.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
+curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.4.1-macos-x86_64.zip" -o /tmp/NVControl.zip \
   && rm -rf /Applications/NVControl.app \
   && ditto -xk /tmp/NVControl.zip /Applications/ \
   && rm -f /tmp/NVControl.zip \
