@@ -2,103 +2,72 @@ import NVControlCore
 import SwiftUI
 
 enum NVTheme {
-    // Obsidian Studio Palette
-    static let canvasBg = Color(red: 0.055, green: 0.067, blue: 0.082)        // #0E1115
-    static let sidebarBg = Color(red: 0.071, green: 0.086, blue: 0.106)       // #12161B
-    static let surface = Color(red: 0.094, green: 0.114, blue: 0.141)         // #181D24
-    static let surfaceElevated = Color(red: 0.122, green: 0.149, blue: 0.184) // #1F262F
-    static let hairline = Color.white.opacity(0.08)
-    static let topRim = Color.white.opacity(0.11)
+    // Neutral Apple-Pro Dark Graphite Palette
+    static let canvasBg = Color(red: 0.067, green: 0.075, blue: 0.086)        // #111316
+    static let sidebarBg = Color(red: 0.082, green: 0.090, blue: 0.104)       // #15171B
+    static let surface = Color(red: 0.102, green: 0.114, blue: 0.130)         // #1A1D21
+    static let surfaceElevated = Color(red: 0.145, green: 0.161, blue: 0.184) // #25292F
+    static let controlActive = Color(red: 0.215, green: 0.239, blue: 0.275)   // #373D46
+    static let hairline = Color.white.opacity(0.075)
+    static let topRim = Color.white.opacity(0.10)
 
-    // Accents
-    static let emerald = Color(red: 0.463, green: 0.725, blue: 0.0)           // #76B900
-    static let emeraldBright = Color(red: 0.61, green: 0.91, blue: 0.16)      // #9BE829
-    static let emeraldSoft = Color(red: 0.463, green: 0.725, blue: 0.0).opacity(0.16)
-    static let cyan = Color(red: 0.18, green: 0.78, blue: 0.94)
-    static let violet = Color(red: 0.58, green: 0.48, blue: 0.98)
-    static let amber = Color(red: 0.96, green: 0.66, blue: 0.16)
-    static let danger = Color(red: 0.94, green: 0.30, blue: 0.30)
+    // Restrained Single Signature Accent + Semantic Status Only
+    static let accent = Color(red: 0.463, green: 0.725, blue: 0.0)            // #76B900
+    static let accentSoft = Color(red: 0.463, green: 0.725, blue: 0.0).opacity(0.14)
+    static let neutralPill = Color.white.opacity(0.07)
+    static let warning = Color(red: 0.90, green: 0.62, blue: 0.18)
+    static let danger = Color(red: 0.90, green: 0.30, blue: 0.30)
 
-    static let textPrimary = Color.white.opacity(0.94)
-    static let textSecondary = Color.white.opacity(0.58)
-    static let textTertiary = Color.white.opacity(0.38)
+    static let textPrimary = Color.white.opacity(0.92)
+    static let textSecondary = Color.white.opacity(0.56)
+    static let textTertiary = Color.white.opacity(0.36)
 }
 
 struct ProCard<Content: View>: View {
     var padding: CGFloat = 18
-    var highlightColor: Color? = nil
+    var isHighlighted: Bool = false
     let content: Content
 
-    init(padding: CGFloat = 18, highlightColor: Color? = nil, @ViewBuilder content: () -> Content) {
+    init(padding: CGFloat = 18, isHighlighted: Bool = false, @ViewBuilder content: () -> Content) {
         self.padding = padding
-        self.highlightColor = highlightColor
+        self.isHighlighted = isHighlighted
         self.content = content()
     }
 
     var body: some View {
         content
             .padding(padding)
-            .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(NVTheme.surface)
-                    if let highlightColor {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [highlightColor.opacity(0.12), Color.clear],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    }
-                }
-            )
+            .background(NVTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                highlightColor?.opacity(0.45) ?? NVTheme.topRim,
-                                highlightColor?.opacity(0.18) ?? NVTheme.hairline
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        ),
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(isHighlighted ? NVTheme.accent.opacity(0.55) : NVTheme.hairline, lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.28), radius: 10, x: 0, y: 4)
     }
 }
 
 struct ProGroupCard<Content: View>: View {
     let title: String
     let icon: String
-    var accent: Color = NVTheme.emerald
     let content: Content
 
-    init(title: String, icon: String, accent: Color = NVTheme.emerald, @ViewBuilder content: () -> Content) {
+    init(title: String, icon: String, @ViewBuilder content: () -> Content) {
         self.title = title
         self.icon = icon
-        self.accent = accent
         self.content = content()
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 24, height: 24)
-                    .background(accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(NVTheme.textSecondary)
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(NVTheme.textPrimary)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(NVTheme.textSecondary)
                 Spacer()
             }
-            .padding(.horizontal, 2)
+            .padding(.horizontal, 4)
 
             ProCard(padding: 0) {
                 content
@@ -107,26 +76,50 @@ struct ProGroupCard<Content: View>: View {
     }
 }
 
+enum PillTone {
+    case neutral
+    case positive
+    case warning
+    case danger
+
+    var fg: Color {
+        switch self {
+        case .neutral: return NVTheme.textSecondary
+        case .positive: return NVTheme.accent
+        case .warning: return NVTheme.warning
+        case .danger: return NVTheme.danger
+        }
+    }
+
+    var bg: Color {
+        switch self {
+        case .neutral: return Color.white.opacity(0.065)
+        case .positive: return NVTheme.accent.opacity(0.13)
+        case .warning: return NVTheme.warning.opacity(0.13)
+        case .danger: return NVTheme.danger.opacity(0.14)
+        }
+    }
+}
+
 struct StatusPill: View {
     let text: String
-    let color: Color
+    var tone: PillTone = .neutral
     var icon: String? = nil
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.system(size: 9.5, weight: .semibold))
             }
             Text(text)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 11, weight: .medium))
                 .lineLimit(1)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 4)
-        .foregroundStyle(color)
-        .background(color.opacity(0.14), in: Capsule())
-        .overlay(Capsule().strokeBorder(color.opacity(0.28), lineWidth: 0.75))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .foregroundStyle(tone.fg)
+        .background(tone.bg, in: Capsule())
     }
 }
 
@@ -134,21 +127,11 @@ struct EffectTag: View {
     let effect: SettingEffect
     let l10n: L10n
 
-    var color: Color {
-        switch effect {
-        case .relaunchApp: return NVTheme.textSecondary
-        case .relogin: return NVTheme.cyan
-        case .reboot: return NVTheme.amber
-        }
-    }
-
     var body: some View {
-        Text(l10n.effectLabel(effect))
-            .font(.system(size: 10, weight: .medium))
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2)
-            .foregroundStyle(color)
-            .background(color.opacity(0.12), in: Capsule())
+        StatusPill(
+            text: l10n.effectLabel(effect),
+            tone: effect == .reboot ? .warning : .neutral
+        )
     }
 }
 
@@ -157,22 +140,22 @@ struct ProPillSelector: View {
     @Binding var selection: String
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 2) {
             ForEach(options, id: \.id) { opt in
                 let active = selection == opt.id
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) {
+                    withAnimation(.easeOut(duration: 0.14)) {
                         selection = opt.id
                     }
                 } label: {
                     Text(opt.label)
-                        .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                        .foregroundStyle(active ? Color.black : NVTheme.textSecondary)
+                        .font(.system(size: 11.5, weight: active ? .semibold : .regular))
+                        .foregroundStyle(active ? NVTheme.textPrimary : NVTheme.textSecondary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(active ? NVTheme.emeraldBright : Color.clear)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(active ? NVTheme.controlActive : Color.clear)
                         )
                         .contentShape(Rectangle())
                 }
@@ -180,9 +163,9 @@ struct ProPillSelector: View {
             }
         }
         .padding(3)
-        .background(NVTheme.canvasBg.opacity(0.85), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(NVTheme.hairline, lineWidth: 1)
         )
     }
@@ -194,15 +177,15 @@ struct RadialGaugeView: View {
     let unitText: String
     let subText: String
     let progress: Double
-    let gradient: [Color]
-    var size: CGFloat = 112
+    var tint: Color = NVTheme.accent
+    var size: CGFloat = 108
 
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
                 Canvas { ctx, sz in
                     let center = CGPoint(x: sz.width / 2, y: sz.height / 2)
-                    let radius = min(sz.width, sz.height) / 2 - 9
+                    let radius = min(sz.width, sz.height) / 2 - 8
                     let startDeg: Double = 135
                     let sweepDeg: Double = 270
                     let clamped = min(max(progress, 0.0), 1.0)
@@ -217,8 +200,8 @@ struct RadialGaugeView: View {
                     )
                     ctx.stroke(
                         bg,
-                        with: .color(Color.white.opacity(0.08)),
-                        style: StrokeStyle(lineWidth: 9, lineCap: .round)
+                        with: .color(Color.white.opacity(0.075)),
+                        style: StrokeStyle(lineWidth: 7.5, lineCap: .round)
                     )
 
                     if clamped > 0.005 {
@@ -232,12 +215,8 @@ struct RadialGaugeView: View {
                         )
                         ctx.stroke(
                             fg,
-                            with: .conicGradient(
-                                Gradient(colors: gradient),
-                                center: center,
-                                angle: .degrees(startDeg)
-                            ),
-                            style: StrokeStyle(lineWidth: 9, lineCap: .round)
+                            with: .color(tint),
+                            style: StrokeStyle(lineWidth: 7.5, lineCap: .round)
                         )
                     }
                 }
@@ -245,18 +224,18 @@ struct RadialGaugeView: View {
 
                 VStack(spacing: 1) {
                     Text(valueText)
-                        .font(.system(size: size * 0.22, weight: .bold, design: .rounded).monospacedDigit())
+                        .font(.system(size: size * 0.22, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(NVTheme.textPrimary)
                     Text(unitText)
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(NVTheme.textSecondary)
+                        .foregroundStyle(NVTheme.textTertiary)
                 }
                 .offset(y: 2)
             }
 
             VStack(spacing: 2) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(NVTheme.textPrimary)
                 Text(subText)
                     .font(.system(size: 10.5))
@@ -272,7 +251,7 @@ struct SmoothAreaChart: View {
     let values: [Double]
     let minVal: Double
     let maxVal: Double
-    let color: Color
+    var tint: Color = NVTheme.accent
     let unit: String
 
     var body: some View {
@@ -282,7 +261,6 @@ struct SmoothAreaChart: View {
                 let botPad: CGFloat = 8
                 let usableH = max(size.height - topPad - botPad, 10)
 
-                // Horizontal grid lines
                 for frac in [0.0, 0.5, 1.0] {
                     let y = topPad + CGFloat(frac) * usableH
                     var grid = Path()
@@ -290,7 +268,7 @@ struct SmoothAreaChart: View {
                     grid.addLine(to: CGPoint(x: size.width, y: y))
                     ctx.stroke(
                         grid,
-                        with: .color(Color.white.opacity(0.06)),
+                        with: .color(Color.white.opacity(0.05)),
                         style: StrokeStyle(lineWidth: 1, dash: [3, 4])
                     )
                 }
@@ -327,18 +305,16 @@ struct SmoothAreaChart: View {
                 ctx.fill(
                     area,
                     with: .linearGradient(
-                        Gradient(colors: [color.opacity(0.32), color.opacity(0.01)]),
+                        Gradient(colors: [tint.opacity(0.20), tint.opacity(0.01)]),
                         startPoint: CGPoint(x: 0, y: topPad),
                         endPoint: CGPoint(x: 0, y: size.height)
                     )
                 )
-                ctx.stroke(curve, with: .color(color), style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                ctx.stroke(curve, with: .color(tint), style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
 
                 if let last = pts.last {
-                    let glowRect = CGRect(x: last.x - 6, y: last.y - 6, width: 12, height: 12)
-                    ctx.fill(Path(ellipseIn: glowRect), with: .color(color.opacity(0.3)))
-                    let dotRect = CGRect(x: last.x - 3, y: last.y - 3, width: 6, height: 6)
-                    ctx.fill(Path(ellipseIn: dotRect), with: .color(color))
+                    let dotRect = CGRect(x: last.x - 2.5, y: last.y - 2.5, width: 5, height: 5)
+                    ctx.fill(Path(ellipseIn: dotRect), with: .color(tint))
                 }
             }
             .frame(height: 112)
@@ -346,11 +322,11 @@ struct SmoothAreaChart: View {
             if let latest = values.last {
                 Text(String(format: "%.0f %@", latest, unit))
                     .font(.system(size: 10.5, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(color)
+                    .foregroundStyle(NVTheme.textPrimary)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
                     .background(NVTheme.canvasBg.opacity(0.85), in: Capsule())
-                    .overlay(Capsule().strokeBorder(color.opacity(0.35), lineWidth: 0.75))
+                    .overlay(Capsule().strokeBorder(NVTheme.hairline, lineWidth: 1))
                     .padding(4)
             }
         }
@@ -362,38 +338,40 @@ struct CapacityMeterBar: View {
     let valueLabel: String
     let fraction: Double
     let peakFraction: Double?
-    let colors: [Color]
+    var tint: Color = Color.white.opacity(0.62)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: 12))
                     .foregroundStyle(NVTheme.textSecondary)
                 Spacer()
                 Text(valueLabel)
-                    .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                    .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(NVTheme.textPrimary)
             }
 
             GeometryReader { geo in
                 let w = geo.size.width
-                let fillW = max(min(fraction, 1.0), 0.0) * w
+                let clamped = max(min(fraction, 1.0), 0.0)
+                let fillW = clamped * w
+                let barColor = clamped >= 0.85 ? NVTheme.warning : tint
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(Color.white.opacity(0.08))
+                        .fill(Color.white.opacity(0.075))
                     Capsule()
-                        .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                        .frame(width: max(fillW, fraction > 0 ? 6 : 0))
+                        .fill(barColor)
+                        .frame(width: max(fillW, clamped > 0 ? 6 : 0))
                     if let peak = peakFraction, peak > 0.02 {
                         Rectangle()
-                            .fill(Color.white.opacity(0.65))
-                            .frame(width: 2, height: 10)
-                            .offset(x: min(max(peak, 0), 1) * w - 1)
+                            .fill(Color.white.opacity(0.55))
+                            .frame(width: 1.5, height: 9)
+                            .offset(x: min(max(peak, 0), 1) * w - 0.75)
                     }
                 }
             }
-            .frame(height: 8)
+            .frame(height: 6)
         }
     }
 }

@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 APP="$DIST/NVControl.app"
 ICONSET="$DIST/AppIcon.iconset"
-ICON_SRC="$ROOT/assets/AppIconSource.jpg"
+ICON_SVG="$ROOT/assets/nvidia_eye.svg"
 
 cd "$ROOT"
 echo "[1/4] Building NVControl (release)..."
@@ -18,29 +18,177 @@ if [ ! -x "$BIN" ]; then
   exit 1
 fi
 
-echo "[2/4] Generating macOS squircle AppIcon.icns..."
-rm -rf "$APP" "$ICONSET"
+echo "[2/4] Rendering NVIDIA eye vector icon into AppIcon.icns..."
+rm -rf "$APP" "$ICONSET" "$DIST/icon_1024.png"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$ICONSET"
 
-if [ ! -f "$ICON_SRC" ]; then
-  echo "STOP: icon source image missing at $ICON_SRC" >&2
+if [ ! -f "$ICON_SVG" ]; then
+  echo "STOP: icon SVG missing at $ICON_SVG" >&2
   exit 1
 fi
 
-# Mask artwork into official macOS Tahoe/Sequoia continuous squircle with outer Dock margin, soft drop shadow, and subtle top glass rim
-swift - "$ICON_SRC" "$DIST/icon_1024.png" <<'SWIFT'
-import AppKit
+# Render official NVIDIA eye SVG path directly via pure CoreGraphics (zero XPC, exact W3C SVG math)
+swift - "$DIST/icon_1024.png" <<'SWIFT'
 import CoreGraphics
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-let srcPath = CommandLine.arguments[1]
-let outPath = CommandLine.arguments[2]
-guard let srcImg = NSImage(contentsOfFile: srcPath),
-      let cgSrc = srcImg.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-    fputs("Failed to load source icon image\n", stderr)
-    exit(1)
+let outPath = CommandLine.arguments[1]
+let pathData = "M8.948 8.798v-1.43a6.7 6.7 0 0 1 .424-.018c3.922-.124 6.493 3.374 6.493 3.374s-2.774 3.851-5.75 3.851c-.398 0-.787-.062-1.158-.185v-4.346c1.528.185 1.837.857 2.747 2.385l2.04-1.714s-1.492-1.952-4-1.952a6.016 6.016 0 0 0-.796.035m0-4.735v2.138l.424-.027c5.45-.185 9.01 4.47 9.01 4.47s-4.08 4.964-8.33 4.964c-.37 0-.733-.035-1.095-.097v1.325c.3.035.61.062.91.062 3.957 0 6.82-2.023 9.593-4.408.459.371 2.34 1.263 2.73 1.652-2.633 2.208-8.772 3.984-12.253 3.984-.335 0-.653-.018-.971-.053v1.864H24V4.063zm0 10.326v1.131c-3.657-.654-4.673-4.46-4.673-4.46s1.758-1.944 4.673-2.262v1.237H8.94c-1.528-.186-2.73 1.245-2.73 1.245s.68 2.412 2.739 3.11M2.456 10.9s2.164-3.197 6.5-3.533V6.201C4.153 6.59 0 10.653 0 10.653s2.35 6.802 8.948 7.42v-1.237c-4.84-.6-6.492-5.936-6.492-5.936z"
+
+func parseSVGPath(_ d: String) -> CGPath {
+    let re = try! NSRegularExpression(pattern: "[a-zA-Z]|[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?")
+    let ns = d as NSString
+    let tokens = re.matches(in: d, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
+
+    let path = CGMutablePath()
+    var i = 0
+    var cmd: Character = "M"
+    var cx: Double = 0, cy: Double = 0
+    var sx: Double = 0, sy: Double = 0
+    var lastCtrlX: Double = 0, lastCtrlY: Double = 0
+    var prevCmd: Character = " "
+
+    func nextNum() -> Double {
+        let v = Double(tokens[i])!
+        i += 1
+        return v
+    }
+
+    func addArc(rx inRx: Double, ry inRy: Double, phiDeg: Double, largeArc: Bool, sweep: Bool, x2: Double, y2: Double) {
+        let x1 = cx, y1 = cy
+        if x1 == x2 && y1 == y2 { return }
+        var rx = abs(inRx), ry = abs(inRy)
+        if rx == 0 || ry == 0 {
+            path.addLine(to: CGPoint(x: x2, y: y2))
+            cx = x2; cy = y2
+            return
+        }
+        let phi = phiDeg * .pi / 180.0
+        let cosP = cos(phi), sinP = sin(phi)
+        let dx2 = (x1 - x2) / 2.0, dy2 = (y1 - y2) / 2.0
+        let x1p = cosP * dx2 + sinP * dy2
+        let y1p = -sinP * dx2 + cosP * dy2
+        let lambda = (x1p * x1p) / (rx * rx) + (y1p * y1p) / (ry * ry)
+        if lambda > 1.0 {
+            let s = sqrt(lambda)
+            rx *= s; ry *= s
+        }
+        let num = max(0.0, rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p)
+        let den = rx * rx * y1p * y1p + ry * ry * x1p * x1p
+        let sign = (largeArc == sweep) ? -1.0 : 1.0
+        let coef = sign * sqrt(num / max(den, 1e-12))
+        let cxp = coef * (rx * y1p / ry)
+        let cyp = coef * -(ry * x1p / rx)
+        let ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry
+        let vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry
+        func vecAngle(_ ax: Double, _ ay: Double, _ bx: Double, _ by: Double) -> Double {
+            let dot = ax * bx + ay * by
+            let len = sqrt((ax * ax + ay * ay) * (bx * bx + by * by))
+            var ang = acos(min(max(dot / max(len, 1e-12), -1.0), 1.0))
+            if ax * by - ay * bx < 0 { ang = -ang }
+            return ang
+        }
+        let theta1 = vecAngle(1, 0, ux, uy)
+        var dTheta = vecAngle(ux, uy, vx, vy)
+        if !sweep && dTheta > 0 { dTheta -= 2 * .pi }
+        if sweep && dTheta < 0 { dTheta += 2 * .pi }
+
+        let centerX = cosP * cxp - sinP * cyp + (x1 + x2) / 2.0
+        let centerY = sinP * cxp + cosP * cyp + (y1 + y2) / 2.0
+        let segs = max(1, Int(ceil(abs(dTheta) / (.pi / 4.0))))
+        let step = dTheta / Double(segs)
+        let alpha = (4.0 / 3.0) * tan(step / 4.0)
+
+        for k in 0..<segs {
+            let t1 = theta1 + Double(k) * step
+            let t2 = t1 + step
+            let c1 = cos(t1), s1 = sin(t1), c2 = cos(t2), s2 = sin(t2)
+            let p1x = c1 - alpha * s1, p1y = s1 + alpha * c1
+            let p2x = c2 + alpha * s2, p2y = s2 - alpha * c2
+            func mapPt(_ ex: Double, _ ey: Double) -> CGPoint {
+                CGPoint(
+                    x: cosP * (rx * ex) - sinP * (ry * ey) + centerX,
+                    y: sinP * (rx * ex) + cosP * (ry * ey) + centerY
+                )
+            }
+            path.addCurve(to: mapPt(c2, s2), control1: mapPt(p1x, p1y), control2: mapPt(p2x, p2y))
+        }
+        cx = x2; cy = y2
+    }
+
+    while i < tokens.count {
+        let tok = tokens[i]
+        if tok.count == 1, let ch = tok.first, ch.isLetter {
+            cmd = ch
+            i += 1
+            if cmd == "z" || cmd == "Z" {
+                path.closeSubpath()
+                cx = sx; cy = sy
+                prevCmd = cmd
+                continue
+            }
+        }
+        switch cmd {
+        case "M", "m":
+            let nx = nextNum(), ny = nextNum()
+            let x = (cmd == "m") ? cx + nx : nx
+            let y = (cmd == "m") ? cy + ny : ny
+            path.move(to: CGPoint(x: x, y: y))
+            cx = x; cy = y; sx = x; sy = y
+            cmd = (cmd == "m") ? "l" : "L"
+        case "L", "l":
+            let nx = nextNum(), ny = nextNum()
+            let x = (cmd == "l") ? cx + nx : nx
+            let y = (cmd == "l") ? cy + ny : ny
+            path.addLine(to: CGPoint(x: x, y: y))
+            cx = x; cy = y
+        case "H", "h":
+            let nx = nextNum()
+            let x = (cmd == "h") ? cx + nx : nx
+            path.addLine(to: CGPoint(x: x, y: cy))
+            cx = x
+        case "V", "v":
+            let ny = nextNum()
+            let y = (cmd == "v") ? cy + ny : ny
+            path.addLine(to: CGPoint(x: cx, y: y))
+            cy = y
+        case "C", "c":
+            let x1 = nextNum(), y1 = nextNum(), x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum()
+            let rel = (cmd == "c")
+            let p1 = CGPoint(x: rel ? cx + x1 : x1, y: rel ? cy + y1 : y1)
+            let p2 = CGPoint(x: rel ? cx + x2 : x2, y: rel ? cy + y2 : y2)
+            let p = CGPoint(x: rel ? cx + x : x, y: rel ? cy + y : y)
+            path.addCurve(to: p, control1: p1, control2: p2)
+            lastCtrlX = Double(p2.x); lastCtrlY = Double(p2.y)
+            cx = Double(p.x); cy = Double(p.y)
+        case "S", "s":
+            let x2 = nextNum(), y2 = nextNum(), x = nextNum(), y = nextNum()
+            let rel = (cmd == "s")
+            let c1x: Double, c1y: Double
+            if "CcSs".contains(prevCmd) {
+                c1x = 2 * cx - lastCtrlX; c1y = 2 * cy - lastCtrlY
+            } else {
+                c1x = cx; c1y = cy
+            }
+            let p2 = CGPoint(x: rel ? cx + x2 : x2, y: rel ? cy + y2 : y2)
+            let p = CGPoint(x: rel ? cx + x : x, y: rel ? cy + y : y)
+            path.addCurve(to: p, control1: CGPoint(x: c1x, y: c1y), control2: p2)
+            lastCtrlX = Double(p2.x); lastCtrlY = Double(p2.y)
+            cx = Double(p.x); cy = Double(p.y)
+        case "A", "a":
+            let rx = nextNum(), ry = nextNum(), rot = nextNum(), la = nextNum() != 0, sw = nextNum() != 0
+            let nx = nextNum(), ny = nextNum()
+            let x = (cmd == "a") ? cx + nx : nx
+            let y = (cmd == "a") ? cy + ny : ny
+            addArc(rx: rx, ry: ry, phiDeg: rot, largeArc: la, sweep: sw, x2: x, y2: y)
+        default:
+            break
+        }
+        prevCmd = cmd
+    }
+    return path
 }
 
 let px = 1024
@@ -55,69 +203,85 @@ let ctx = CGContext(
     space: cs,
     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
 )!
-ctx.interpolationQuality = .high
+ctx.setAllowsAntialiasing(true)
+ctx.setShouldAntialias(true)
 
-// Apple HIG macOS app icon geometry: 824x824 squircle inside 1024x1024 canvas
-let margin = s * 0.098
-let iconRect = CGRect(x: margin, y: margin, width: s - margin * 2, height: s - margin * 2)
-let squircle = NSBezierPath(roundedRect: iconRect, xRadius: iconRect.width * 0.225, yRadius: iconRect.height * 0.225)
-
-func cgPath(from bezier: NSBezierPath) -> CGPath {
-    let path = CGMutablePath()
-    var pts = [NSPoint](repeating: .zero, count: 3)
-    for i in 0..<bezier.elementCount {
-        switch bezier.element(at: i, associatedPoints: &pts) {
-        case .moveTo: path.move(to: pts[0])
-        case .lineTo: path.addLine(to: pts[0])
-        case .curveTo, .cubicCurveTo: path.addCurve(to: pts[2], control1: pts[0], control2: pts[1])
-        case .quadraticCurveTo: path.addQuadCurve(to: pts[1], control: pts[0])
-        case .closePath: path.closeSubpath()
-        @unknown default: break
-        }
-    }
-    return path
-}
-
-let clipPath = cgPath(from: squircle)
+// Apple HIG macOS squircle geometry (824x824 inside 1024x1024)
+let iconRect = CGRect(x: 100, y: 100, width: 824, height: 824)
+let squircle = CGPath(roundedRect: iconRect, cornerWidth: 185, cornerHeight: 185, transform: nil)
 
 // Soft macOS Dock elevation shadow
 ctx.saveGState()
-ctx.setShadow(offset: CGSize(width: 0, height: -18), blur: 32, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.55))
-ctx.addPath(clipPath)
-ctx.setFillColor(CGColor(red: 0.06, green: 0.08, blue: 0.10, alpha: 1.0))
+ctx.setShadow(offset: CGSize(width: 0, height: -16), blur: 28, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.52))
+ctx.addPath(squircle)
+ctx.setFillColor(CGColor(red: 0.09, green: 0.105, blue: 0.125, alpha: 1.0))
 ctx.fillPath()
 ctx.restoreGState()
 
-// Draw artwork slightly zoomed inside squircle so turbine fills hero space crisply
+// Matte dark graphite squircle surface + subtle top glass sheen
 ctx.saveGState()
-ctx.addPath(clipPath)
+ctx.addPath(squircle)
 ctx.clip()
-let zoomInset = iconRect.width * -0.06
-let drawRect = iconRect.insetBy(dx: zoomInset, dy: zoomInset)
-ctx.draw(cgSrc, in: drawRect)
-
-// Top glass reflection rim
-let glassGrad = CGGradient(
+let bgGrad = CGGradient(
     colorsSpace: cs,
     colors: [
-        CGColor(red: 1, green: 1, blue: 1, alpha: 0.16),
+        CGColor(red: 0.125, green: 0.141, blue: 0.165, alpha: 1.0),
+        CGColor(red: 0.067, green: 0.078, blue: 0.094, alpha: 1.0)
+    ] as CFArray,
+    locations: [0.0, 1.0]
+)!
+ctx.drawLinearGradient(bgGrad, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
+
+let topSheen = CGGradient(
+    colorsSpace: cs,
+    colors: [
+        CGColor(red: 1, green: 1, blue: 1, alpha: 0.11),
         CGColor(red: 1, green: 1, blue: 1, alpha: 0.0)
     ] as CFArray,
     locations: [0.0, 1.0]
 )!
-ctx.drawLinearGradient(
-    glassGrad,
-    start: CGPoint(x: iconRect.midX, y: iconRect.maxY),
-    end: CGPoint(x: iconRect.midX, y: iconRect.maxY - iconRect.height * 0.24),
-    options: []
-)
+ctx.drawLinearGradient(topSheen, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 710), options: [])
+
+// Official NVIDIA eye vector path (viewBox 0..24, vertically centered around y=12, flipped for CoreGraphics Y-up)
+let eyePath = parseSVGPath(pathData)
+let bbox = eyePath.boundingBoxOfPath
+let targetW: CGFloat = 580.0
+let scale = targetW / bbox.width
+let tx = 512.0 - (bbox.midX * scale)
+let ty = 512.0 + (bbox.midY * scale)
+var xf = CGAffineTransform(translationX: tx, y: ty).scaledBy(x: scale, y: -scale)
+let transformedEye = eyePath.copy(using: &xf)!
+
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: -8), blur: 16, color: CGColor(red: 0, green: 0, blue: 0, alpha: 0.48))
+ctx.addPath(transformedEye)
+ctx.setFillColor(CGColor(red: 0.463, green: 0.725, blue: 0.0, alpha: 1.0))
+ctx.fillPath()
 ctx.restoreGState()
 
-// Crisp metallic inner rim border
+// Refined vertical gradient fill over the eye emblem (#88D40E -> #69AA00)
 ctx.saveGState()
-ctx.addPath(clipPath)
-ctx.setStrokeColor(CGColor(red: 0.72, green: 0.94, blue: 0.45, alpha: 0.26))
-ctx.setLineWidth(4.0)
+ctx.addPath(transformedEye)
+ctx.clip()
+let nvGrad = CGGradient(
+    colorsSpace: cs,
+    colors: [
+        CGColor(red: 0.533, green: 0.831, blue: 0.055, alpha: 1.0),
+        CGColor(red: 0.420, green: 0.678, blue: 0.0, alpha: 1.0)
+    ] as CFArray,
+    locations: [0.0, 1.0]
+)!
+let eb = transformedEye.boundingBoxOfPath
+ctx.drawLinearGradient(nvGrad, start: CGPoint(x: eb.midX, y: eb.maxY), end: CGPoint(x: eb.midX, y: eb.minY), options: [])
+ctx.restoreGState()
+
+ctx.restoreGState()
+
+// Crisp subtle macOS rim border
+ctx.saveGState()
+ctx.addPath(squircle)
+ctx.setStrokeColor(CGColor(red: 1, green: 1, blue: 1, alpha: 0.13))
+ctx.setLineWidth(3.0)
 ctx.strokePath()
 ctx.restoreGState()
 
@@ -194,9 +358,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.0</string>
+    <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>3</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>NSHighResolutionCapable</key>

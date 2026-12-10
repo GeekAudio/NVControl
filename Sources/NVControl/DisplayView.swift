@@ -27,15 +27,15 @@ struct DisplayView: View {
                 connectedDisplaysSection
                 vibranceInteractiveCard
 
-                ProGroupCard(title: l.t("HDR & Tần số quét", "HDR & Refresh Rate"), icon: "sparkles.tv.fill", accent: NVTheme.emeraldBright) {
+                ProGroupCard(title: l.t("HDR & Tần số quét", "HDR & Refresh Rate"), icon: "sparkles.tv") {
                     settingsList(hdrSettings)
                 }
 
-                ProGroupCard(title: l.t("Tín hiệu & Không gian màu", "Color Output Signal"), icon: "paintpalette.fill", accent: NVTheme.cyan) {
+                ProGroupCard(title: l.t("Tín hiệu & Không gian màu", "Color Output Signal"), icon: "paintpalette") {
                     settingsList(colorSettings)
                 }
 
-                ProGroupCard(title: l.t("Độ phân giải, HiDPI & Laptop", "Scaling, HiDPI & Laptop Panel"), icon: "aspectratio.fill", accent: NVTheme.violet) {
+                ProGroupCard(title: l.t("Độ phân giải, HiDPI & Laptop", "Scaling, HiDPI & Laptop Panel"), icon: "aspectratio") {
                     settingsList(scalingSettings)
                 }
             }
@@ -45,48 +45,41 @@ struct DisplayView: View {
         }
     }
 
-    // MARK: - Visual Connected Displays
+    // MARK: - Clean Connected Displays
 
     private var connectedDisplaysSection: some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
             ForEach(viewModel.displays) { d in
-                ProCard(padding: 16) {
+                ProCard(padding: 15) {
                     HStack(spacing: 14) {
                         ZStack {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [NVTheme.emerald.opacity(0.28), NVTheme.cyan.opacity(0.20), NVTheme.canvasBg],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .frame(width: 68, height: 46)
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(NVTheme.canvasBg)
+                                .frame(width: 64, height: 42)
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1.5)
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 1.2)
                                 )
                             Text("\(d.refreshHz)Hz")
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .font(.system(size: 11, weight: .semibold, design: .rounded))
                                 .foregroundStyle(NVTheme.textPrimary)
                         }
 
                         VStack(alignment: .leading, spacing: 4) {
                             Text(d.name)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(NVTheme.textPrimary)
                             Text("\(d.pixelWidth) × \(d.pixelHeight) px  ·  \(l.t("Hiển thị", "Looks like")) \(d.logicalResolution)")
                                 .font(.system(size: 11))
                                 .foregroundStyle(NVTheme.textSecondary)
                             HStack(spacing: 6) {
                                 if d.scaleFactor >= 2.0 {
-                                    StatusPill(text: "HiDPI \(Int(d.scaleFactor))×", color: NVTheme.emeraldBright)
+                                    StatusPill(text: "HiDPI \(Int(d.scaleFactor))×", tone: .neutral)
                                 }
-                                if d.supportsEDR {
-                                    StatusPill(text: String(format: "HDR %.1f×", d.maxEDRHeadroom), color: NVTheme.amber)
-                                } else {
-                                    StatusPill(text: "SDR", color: NVTheme.textSecondary)
-                                }
+                                StatusPill(
+                                    text: d.supportsEDR ? String(format: "HDR %.1f×", d.maxEDRHeadroom) : "SDR",
+                                    tone: .neutral
+                                )
                             }
                         }
                         Spacer()
@@ -99,13 +92,13 @@ struct DisplayView: View {
     // MARK: - Live Digital Vibrance Studio Card
 
     private var vibranceInteractiveCard: some View {
-        ProCard(padding: 18) {
-            VStack(alignment: .leading, spacing: 14) {
+        ProCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
                             Text(l.t("Độ rực màu (Digital Vibrance)", "Digital Vibrance"))
-                                .font(.system(size: 14, weight: .semibold))
+                                .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(NVTheme.textPrimary)
                             EffectTag(effect: .reboot, l10n: l)
                         }
@@ -115,49 +108,31 @@ struct DisplayView: View {
                     }
                     Spacer()
                     Text("\(vibranceValue)%")
-                        .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(vibranceValue == 100 ? NVTheme.textPrimary : NVTheme.emeraldBright)
+                        .font(.system(size: 16, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(NVTheme.textPrimary)
                 }
 
-                // Live saturation preview strip
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.90, green: 0.25, blue: 0.28),
-                                    Color(red: 0.96, green: 0.62, blue: 0.16),
-                                    Color(red: 0.46, green: 0.78, blue: 0.14),
-                                    Color(red: 0.14, green: 0.72, blue: 0.86),
-                                    Color(red: 0.36, green: 0.44, blue: 0.94),
-                                    Color(red: 0.78, green: 0.30, blue: 0.86)
-                                ],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                // Purposeful color preview strip (the only rainbow element in the app, specifically for saturation preview)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.85, green: 0.28, blue: 0.30),
+                                Color(red: 0.90, green: 0.60, blue: 0.22),
+                                Color(red: 0.44, green: 0.72, blue: 0.20),
+                                Color(red: 0.20, green: 0.66, blue: 0.80),
+                                Color(red: 0.38, green: 0.46, blue: 0.86)
+                            ],
+                            startPoint: .leading,
+                            endPoint: .trailing
                         )
-                        .saturation(Double(vibranceValue) / 100.0)
-                        .frame(height: 36)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
-                        )
-
-                    HStack {
-                        Text(l.t("Xem trước bão hòa", "Saturation Preview"))
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.6), radius: 3)
-                        Spacer()
-                        Text(vibranceValue == 100 ? l.t("Trung tính", "Neutral") : (vibranceValue > 100 ? "+\(vibranceValue - 100)%" : "\(vibranceValue - 100)%"))
-                            .font(.system(size: 10.5, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Color.black.opacity(0.35), in: Capsule())
-                    }
-                    .padding(.horizontal, 12)
-                }
+                    )
+                    .saturation(Double(vibranceValue) / 100.0)
+                    .frame(height: 22)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                    )
 
                 HStack(spacing: 12) {
                     Slider(
@@ -171,21 +146,22 @@ struct DisplayView: View {
                         in: 0...200,
                         step: 5
                     )
-                    .tint(NVTheme.emeraldBright)
+                    .tint(NVTheme.accent)
 
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         ForEach([100, 125, 150], id: \.self) { snap in
+                            let active = vibranceValue == snap
                             Button {
                                 viewModel.setValue(snap == 100 ? nil : "\(snap)", for: "vibrance")
                             } label: {
                                 Text("\(snap)%")
-                                    .font(.system(size: 11, weight: vibranceValue == snap ? .bold : .medium, design: .rounded))
-                                    .foregroundStyle(vibranceValue == snap ? Color.black : NVTheme.textSecondary)
+                                    .font(.system(size: 11, weight: active ? .semibold : .regular, design: .rounded))
+                                    .foregroundStyle(active ? NVTheme.textPrimary : NVTheme.textSecondary)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)
                                     .background(
                                         RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(vibranceValue == snap ? NVTheme.emeraldBright : NVTheme.surfaceElevated)
+                                            .fill(active ? NVTheme.controlActive : NVTheme.surfaceElevated)
                                     )
                             }
                             .buttonStyle(.plain)
@@ -229,14 +205,10 @@ struct ProSettingRow: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(NVTheme.textSecondary)
                 if let note = l.settingArchNote(descriptor) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.system(size: 10))
-                        Text(note)
-                            .font(.system(size: 10.5))
-                    }
-                    .foregroundStyle(NVTheme.amber.opacity(0.9))
-                    .padding(.top, 1)
+                    Text(note)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(NVTheme.textTertiary)
+                        .padding(.top, 1)
                 }
             }
 
@@ -246,7 +218,7 @@ struct ProSettingRow: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(hovered ? Color.white.opacity(0.025) : Color.clear)
+        .background(hovered ? Color.white.opacity(0.022) : Color.clear)
         .onHover { hovered = $0 }
     }
 
@@ -278,15 +250,13 @@ struct ProSettingRow: View {
                     else { short = l.optionLabel(descriptor, opt) }
                     return (opt.value, short)
                 }
-                HStack(spacing: 6) {
-                    ProPillSelector(
-                        options: [("__default__", l.t("Mặc định", "Auto"))] + items,
-                        selection: Binding(
-                            get: { currentValue ?? "__default__" },
-                            set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
-                        )
+                ProPillSelector(
+                    options: [("__default__", l.t("Mặc định", "Auto"))] + items,
+                    selection: Binding(
+                        get: { currentValue ?? "__default__" },
+                        set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
                     )
-                }
+                )
             } else {
                 Picker("", selection: Binding(
                     get: { currentValue ?? "__default__" },
@@ -314,13 +284,13 @@ struct ProSettingRow: View {
                     ) {
                         Text("\(num) \(unit)")
                             .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(NVTheme.emeraldBright)
+                            .foregroundStyle(NVTheme.textPrimary)
                             .frame(minWidth: 74, alignment: .trailing)
                     }
                     Button {
                         viewModel.setValue(nil, for: descriptor.id)
                     } label: {
-                        Image(systemName: "arrow.uturn.backward.circle.fill")
+                        Image(systemName: "arrow.uturn.backward.circle")
                             .foregroundStyle(NVTheme.textSecondary)
                     }
                     .buttonStyle(.plain)
@@ -347,8 +317,8 @@ struct ProSettingRow: View {
                             .foregroundStyle(NVTheme.textPrimary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                 }

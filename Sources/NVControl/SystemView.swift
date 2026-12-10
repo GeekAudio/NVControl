@@ -43,16 +43,16 @@ struct SystemView: View {
     }
 
     private var diagnosticsCard: some View {
-        ProCard(padding: 18, highlightColor: NVTheme.emerald) {
+        ProCard(padding: 16) {
             HStack(spacing: 14) {
                 Image(systemName: "doc.text.magnifyingglass")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(NVTheme.emeraldBright)
-                    .frame(width: 42, height: 42)
-                    .background(NVTheme.emeraldSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(NVTheme.textPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
                     Text(l.t("Xuất báo cáo chẩn đoán sạch (Sanitized Report)", "Sanitized Community Diagnostics Report"))
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(NVTheme.textPrimary)
                     Text(l.t("Gom thông số GPU, telemetry, UUID kext, sysctl và cấu hình — tự động xóa tên người dùng & IP nội bộ.", "Exports GPU info, telemetry, kext UUIDs, sysctl counters, and config with usernames & local IPs automatically stripped."))
                         .font(.system(size: 11.5))
@@ -63,11 +63,11 @@ struct SystemView: View {
                     viewModel.exportDiagnostics()
                 } label: {
                     Text(l.t("Xuất báo cáo…", "Export Report…"))
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color.black)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
                         .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(NVTheme.emeraldBright, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.vertical, 7)
+                        .background(NVTheme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
@@ -75,7 +75,7 @@ struct SystemView: View {
     }
 
     private var kextsSection: some View {
-        ProGroupCard(title: l.t("Kernel Extensions đang chạy (com.nullmoth.*)", "Loaded Kernel Extensions"), icon: "shippingbox.fill", accent: NVTheme.emeraldBright) {
+        ProGroupCard(title: l.t("Kernel Extensions đang chạy (com.nullmoth.*)", "Loaded Kernel Extensions"), icon: "shippingbox") {
             if viewModel.loadedKexts.isEmpty {
                 Text(l.t("Chưa phát hiện kext com.nullmoth.* trong kernel hiện tại.", "No com.nullmoth.* kexts detected in current kernel collection."))
                     .font(.system(size: 12))
@@ -86,12 +86,12 @@ struct SystemView: View {
                     ForEach(Array(viewModel.loadedKexts.enumerated()), id: \.element.id) { idx, k in
                         HStack(spacing: 10) {
                             Circle()
-                                .fill(NVTheme.emeraldBright)
-                                .frame(width: 7, height: 7)
+                                .fill(NVTheme.accent)
+                                .frame(width: 6, height: 6)
                             Text(k.bundleId)
-                                .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                                .font(.system(size: 12.5, weight: .medium, design: .monospaced))
                                 .foregroundStyle(NVTheme.textPrimary)
-                            StatusPill(text: "v\(k.version)", color: NVTheme.textSecondary)
+                            StatusPill(text: "v\(k.version)", tone: .neutral)
                             Spacer()
                             Text(k.uuid)
                                 .font(.system(size: 11.5, design: .monospaced))
@@ -120,15 +120,16 @@ struct SystemView: View {
     }
 
     private var binariesSection: some View {
-        ProGroupCard(title: l.t("Các tệp Driver đã cài trên máy", "Installed Driver Binaries"), icon: "doc.badge.gearshape", accent: NVTheme.cyan) {
+        ProGroupCard(title: l.t("Các tệp Driver đã cài trên máy", "Installed Driver Binaries"), icon: "doc.badge.gearshape") {
             VStack(spacing: 0) {
                 ForEach(Array(viewModel.binaries.enumerated()), id: \.element.id) { idx, bin in
                     HStack(spacing: 10) {
-                        Image(systemName: bin.exists ? "checkmark.seal.fill" : "xmark.circle.fill")
-                            .foregroundStyle(bin.exists ? NVTheme.emeraldBright : NVTheme.amber)
+                        Image(systemName: bin.exists ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(bin.exists ? NVTheme.accent : NVTheme.warning)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(bin.name)
-                                .font(.system(size: 12.5, weight: .semibold))
+                                .font(.system(size: 12.5, weight: .medium))
                                 .foregroundStyle(NVTheme.textPrimary)
                             Text(bin.path)
                                 .font(.system(size: 10.5, design: .monospaced))
@@ -139,9 +140,9 @@ struct SystemView: View {
                             Text(ByteCountFormatter.string(fromByteCount: bin.sizeBytes, countStyle: .file))
                                 .font(.system(size: 11.5, design: .rounded).monospacedDigit())
                                 .foregroundStyle(NVTheme.textSecondary)
-                            StatusPill(text: bin.sha256Short, color: NVTheme.cyan)
+                            StatusPill(text: bin.sha256Short, tone: .neutral)
                         } else {
-                            StatusPill(text: l.t("Thiếu", "Missing"), color: NVTheme.amber)
+                            StatusPill(text: l.t("Thiếu", "Missing"), tone: .warning)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -155,7 +156,7 @@ struct SystemView: View {
     }
 
     private var backupsSection: some View {
-        ProGroupCard(title: l.t("Sao lưu & Khôi phục (Rollback)", "Backups & Rollback"), icon: "clock.arrow.circlepath", accent: NVTheme.violet) {
+        ProGroupCard(title: l.t("Sao lưu & Khôi phục (Rollback)", "Backups & Rollback"), icon: "clock.arrow.circlepath") {
             if viewModel.backups.isEmpty {
                 Text(l.t("Chưa có bản sao lưu nào. NVControl sẽ tự động sao lưu trước mỗi lần áp dụng.", "No backup snapshots found yet. NVControl creates an automatic backup before every change."))
                     .font(.system(size: 12))
@@ -165,8 +166,9 @@ struct SystemView: View {
                 VStack(spacing: 0) {
                     ForEach(Array(viewModel.backups.prefix(8).enumerated()), id: \.element.id) { idx, entry in
                         HStack(spacing: 10) {
-                            Image(systemName: "archivebox.fill")
-                                .foregroundStyle(NVTheme.violet)
+                            Image(systemName: "archivebox")
+                                .font(.system(size: 12))
+                                .foregroundStyle(NVTheme.textSecondary)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(entry.name)
                                     .font(.system(size: 12.5, weight: .medium, design: .monospaced))
@@ -183,16 +185,16 @@ struct SystemView: View {
                                     rollbackConfirmEntry = entry
                                 } label: {
                                     Text(l.t("Khôi phục…", "Rollback…"))
-                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .font(.system(size: 11.5, weight: .medium))
                                         .foregroundStyle(NVTheme.textPrimary)
                                         .padding(.horizontal, 10)
                                         .padding(.vertical, 5)
-                                        .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                                        .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
                             } else {
-                                StatusPill(text: l.t("Bản lưu cấu hình", "Config Snapshot"), color: NVTheme.textSecondary)
+                                StatusPill(text: l.t("Bản lưu cấu hình", "Config Snapshot"), tone: .neutral)
                             }
                         }
                         .padding(.horizontal, 16)
@@ -207,22 +209,23 @@ struct SystemView: View {
     }
 
     private var rawConfigSection: some View {
-        ProCard(padding: 16) {
+        ProCard(padding: 15) {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
-                    withAnimation(.easeOut(duration: 0.18)) {
+                    withAnimation(.easeOut(duration: 0.16)) {
                         showRawConfig.toggle()
                     }
                 } label: {
                     HStack {
-                        Image(systemName: "terminal.fill")
+                        Image(systemName: "terminal")
+                            .font(.system(size: 12))
                             .foregroundStyle(NVTheme.textSecondary)
                         Text(l.t("Xem tệp cấu hình thô (nvrm610.conf & boot-args)", "Inspect Raw Configuration (nvrm610.conf & boot-args)"))
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(NVTheme.textPrimary)
                         Spacer()
                         Image(systemName: showRawConfig ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(NVTheme.textSecondary)
                     }
                     .contentShape(Rectangle())
@@ -234,25 +237,25 @@ struct SystemView: View {
 
                     Text(DriverCatalog.confPath)
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(NVTheme.emeraldBright)
+                        .foregroundStyle(NVTheme.textPrimary)
                     Text(viewModel.rawConfText.isEmpty ? l.t("(chưa có tệp)", "(file not found)") : viewModel.rawConfText)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(NVTheme.textSecondary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
-                        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                     Text("nvram boot-args")
                         .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(NVTheme.cyan)
+                        .foregroundStyle(NVTheme.textPrimary)
                     Text(viewModel.rawBootArgs.isEmpty ? l.t("(trống)", "(empty)") : viewModel.rawBootArgs)
                         .font(.system(size: 11, design: .monospaced))
                         .foregroundStyle(NVTheme.textSecondary)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(12)
-                        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             }
         }

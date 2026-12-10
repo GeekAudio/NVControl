@@ -29,19 +29,19 @@ struct PerformanceView: View {
             VStack(alignment: .leading, spacing: 18) {
                 shaderCacheBar
 
-                ProGroupCard(title: l.t("VRAM, Nén màu & Bộ nhớ Shared", "VRAM, Compression & Shared Memory"), icon: "memorychip.fill", accent: NVTheme.emeraldBright) {
+                ProGroupCard(title: l.t("VRAM, Nén màu & Bộ nhớ Shared", "VRAM, Compression & Shared Memory"), icon: "memorychip") {
                     settingsList(vramSettings)
                 }
 
-                ProGroupCard(title: l.t("Pipeline Metal, Hazard & Compute GDQ", "Metal Pipeline, Hazard & Compute GDQ"), icon: "cpu.fill", accent: NVTheme.cyan) {
+                ProGroupCard(title: l.t("Pipeline Metal, Hazard & Compute GDQ", "Metal Pipeline, Hazard & Compute GDQ"), icon: "cpu") {
                     settingsList(pipelineSettings)
                 }
 
-                ProGroupCard(title: l.t("Độ trễ, Shader Cache & Tiện ích", "Latency, Shader Cache & Profiles"), icon: "bolt.fill", accent: NVTheme.violet) {
+                ProGroupCard(title: l.t("Độ trễ, Shader Cache & Tiện ích", "Latency, Shader Cache & Profiles"), icon: "bolt") {
                     settingsList(latencySettings)
                 }
 
-                ProGroupCard(title: l.t("Kernel NVRM & Nguồn (Cần khởi động lại)", "NVRM Kernel & Power (Reboot Required)"), icon: "gearshape.2.fill", accent: NVTheme.amber) {
+                ProGroupCard(title: l.t("Kernel NVRM & Nguồn (Cần khởi động lại)", "NVRM Kernel & Power (Reboot Required)"), icon: "gearshape.2") {
                     settingsList(kernelSettings)
                 }
             }
@@ -52,17 +52,17 @@ struct PerformanceView: View {
     }
 
     private var shaderCacheBar: some View {
-        ProCard(padding: 16) {
+        ProCard(padding: 15) {
             HStack(spacing: 14) {
-                Image(systemName: "internaldrive.fill")
-                    .font(.system(size: 18))
-                    .foregroundStyle(NVTheme.cyan)
-                    .frame(width: 38, height: 38)
-                    .background(NVTheme.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Image(systemName: "internaldrive")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(NVTheme.textSecondary)
+                    .frame(width: 34, height: 34)
+                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(l.t("Bộ nhớ đệm Shader (SPIR-V & AIR)", "Shader Cache Storage (SPIR-V & AIR)"))
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(NVTheme.textPrimary)
                     Text(l.t(
                         "Đang chiếm \(ByteCountFormatter.string(fromByteCount: viewModel.shaderCacheBytes, countStyle: .file)) trong thư mục cache hệ thống & người dùng.",
@@ -75,17 +75,17 @@ struct PerformanceView: View {
                 Button {
                     Task { await viewModel.clearShaderCaches() }
                 } label: {
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Image(systemName: "trash")
                             .font(.system(size: 11))
                         Text(l.t("Dọn Shader Cache", "Clear Cache"))
-                            .font(.system(size: 12, weight: .semibold))
+                            .font(.system(size: 12, weight: .medium))
                     }
                     .foregroundStyle(NVTheme.textPrimary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
-                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.isApplying)
