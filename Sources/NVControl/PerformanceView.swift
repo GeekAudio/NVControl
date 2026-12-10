@@ -524,10 +524,16 @@ struct PerformanceView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
-                    if viewModel.gpuInfo.dlssInstalled {
+                    if !viewModel.gpuInfo.hasTensorCores {
+                        StatusPill(text: l.t("GTX · Không có Tensor/RT Core", "GTX · No Tensor/RT Cores"), tone: .neutral)
+                    } else if viewModel.gpuInfo.dlssInstalled {
                         StatusPill(text: dlssCapabilityLabel, tone: .positive)
                     } else {
-                        StatusPill(text: l.t("Chưa cài /Library/NullMoth/dlss", "/Library/NullMoth/dlss missing"), tone: .warning)
+                        StatusPill(
+                            text: l.t("RTX hỗ trợ DLSS · Chưa cài /Library/NullMoth/dlss", "DLSS Supported · /Library/NullMoth/dlss Missing"),
+                            tone: .warning
+                        )
+                        .help(l.t("Chạy trong thư mục bộ cài driver: sudo ./install.sh --dlss=yes", "Run inside your driver installer folder: sudo ./install.sh --dlss=yes"))
                     }
                     StatusPill(
                         text: viewModel.gpuInfo.supportsRaytracing

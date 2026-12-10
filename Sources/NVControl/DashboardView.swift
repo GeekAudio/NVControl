@@ -3,6 +3,7 @@ import SwiftUI
 
 struct DashboardView: View {
     @Bindable var viewModel: AppViewModel
+    @State private var showDlssSetupPopover: Bool = false
     private var l: L10n { viewModel.l10n }
 
     var body: some View {
@@ -31,51 +32,26 @@ struct DashboardView: View {
                         .frame(width: 52, height: 52)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
                             Text(viewModel.gpuInfo.displayName)
                                 .font(.system(size: 17, weight: .semibold, design: .rounded))
                                 .foregroundStyle(NVTheme.textPrimary)
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-                            StatusPill(text: l.archLabel(viewModel.gpuInfo.architecture), tone: .neutral)
+                                .minimumScaleFactor(0.85)
                             if let ps = viewModel.smi.pstate {
                                 StatusPill(text: ps, tone: .neutral)
                             }
                         }
 
-                        HStack(spacing: 12) {
-                            if let chip = viewModel.gpuInfo.chipCodename {
-                                heroSpec(chip)
-                            }
-                            heroSpec("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
-                            if let bar1 = viewModel.gpuInfo.bar1SizeMB {
-                                let barLabel = bar1 >= 1024 ? "\(bar1 / 1024) GB" : "\(bar1) MB"
-                                heroSpec(
-                                    viewModel.gpuInfo.isSmallBar
-                                        ? l.t("BAR1 \(barLabel) (Small-BAR)", "BAR1 \(barLabel) (Small-BAR)")
-                                        : l.t("BAR1 \(barLabel) (ReBAR)", "BAR1 \(barLabel) (Full ReBAR)")
-                                )
-                            }
-                            if let limit = viewModel.smi.powerLimitEnforcedW {
-                                heroSpec(String(format: "%.0f W TGP", limit))
-                            }
-                            if viewModel.kernel.tgpPresent {
-                                heroSpec(
-                                    viewModel.kernel.tgpStateOn
-                                        ? l.t("TGP Boost Bật (\(viewModel.kernel.tgpOnAC ? "Nguồn AC" : "Pin"))",
-                                              "TGP Boost On (\(viewModel.kernel.tgpOnAC ? "AC" : "Battery"))")
-                                        : l.t("TGP Chờ", "TGP Idle")
-                                )
-                            }
-                            if let nvrm = viewModel.loadedKexts.first(where: { $0.bundleId == "com.nullmoth.NVRM" }) {
-                                heroSpec("NVRM v\(nvrm.version) · \(nvrm.uuid.prefix(8))")
-                            }
-                        }
-                        .lineLimit(1)
+                        Text(heroSummaryLine)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(NVTheme.textSecondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
 
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 10)
 
                     VStack(alignment: .trailing, spacing: 5) {
                         let timeouts = viewModel.kernel.surfaceGpuTimeouts
@@ -101,21 +77,37 @@ struct DashboardView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
 
-                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                HStack(spacing: 8) {
+                    StatusPill(text: l.archLabel(viewModel.gpuInfo.architecture), tone: .neutral)
 
-                HStack(spacing: 10) {
+                    if let nvrm = viewModel.loadedKexts.first(where: { $0.bundleId == "com.nullmoth.NVRM" }) {
+                        StatusPill(text: "NVRM v\(nvrm.version) · \(nvrm.uuid.prefix(8))", tone: .neutral)
+                    }
+
                     if !viewModel.gpuInfo.hasTensorCores {
-                        StatusPill(text: l.t("GTX · Không có Tensor/RT Core", "GTX · No Tensor/RT Cores"), tone: .neutral)
+                        StatusPill(text: l.t("GTX · Không có Tensor/RT", "GTX · No Tensor/RT"), tone: .neutral)
                     } else if viewModel.gpuInfo.dlssInstalled {
                         let ver = viewModel.gpuInfo.dlssVersion.map { " \($0)" } ?? ""
                         StatusPill(text: "NGX DLSS 4\(ver)", tone: .positive, icon: "sparkles")
                     } else {
-                        StatusPill(text: l.t("Chưa cài NGX DLSS", "NGX DLSS Not Found"), tone: .neutral)
+                        Button {
+                            showDlssSetupPopover.toggle()
+                        } label: {
+                            StatusPill(
+                                text: l.t("Chưa cài NGX DLSS · Xem cách bật", "NGX DLSS Not Installed · How to Enable"),
+                                tone: .warning,
+                                icon: "arrow.down.circle"
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .popover(isPresented: $showDlssSetupPopover, arrowEdge: .bottom) {
+                            dlssSetupPopover
+                        }
                     }
 
                     if viewModel.gpuInfo.isSmallBar {
                         StatusPill(
-                            text: l.t("Small-BAR · Đã kích hoạt chế độ an toàn", "Small-BAR · Safe Presets Active"),
+                            text: l.t("Small-BAR · An toàn", "Small-BAR · Safe Mode"),
                             tone: .warning,
                             icon: "exclamationmark.shield"
                         )
@@ -124,6 +116,17 @@ struct DashboardView: View {
                     if viewModel.gpuInfo.supportsRaytracing {
                         StatusPill(text: l.t("Ray Tracing BVH", "BVH Ray Tracing"), tone: .neutral, icon: "rays")
                     }
+
+                    Spacer(minLength: 4)
+                }
+
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+
+                HStack(spacing: 10) {
+                    Text(l.t("Kiểm thử trực tiếp DLSS 4 & Ray Tracing:", "Live Hardware Verification:"))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textSecondary)
+                        .lineLimit(1)
 
                     Spacer()
 
@@ -169,6 +172,108 @@ struct DashboardView: View {
                 }
             }
         }
+    }
+
+    private var heroSummaryLine: String {
+        var parts: [String] = []
+        if let chip = viewModel.gpuInfo.chipCodename {
+            parts.append(chip)
+        }
+        parts.append("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
+        if let bar1 = viewModel.gpuInfo.bar1SizeMB {
+            let barLabel = bar1 >= 1024 ? "\(bar1 / 1024) GB" : "\(bar1) MB"
+            parts.append(viewModel.gpuInfo.isSmallBar ? "BAR1 \(barLabel) (Small-BAR)" : "BAR1 \(barLabel) (Full ReBAR)")
+        }
+        if let limit = viewModel.smi.powerLimitEnforcedW {
+            parts.append(String(format: "%.0f W TGP", limit))
+        }
+        if viewModel.kernel.tgpPresent {
+            parts.append(
+                viewModel.kernel.tgpStateOn
+                    ? l.t("TGP Boost Bật (\(viewModel.kernel.tgpOnAC ? "Nguồn AC" : "Pin"))",
+                          "TGP Boost On (\(viewModel.kernel.tgpOnAC ? "AC" : "Battery"))")
+                    : l.t("TGP Chờ", "TGP Idle")
+            )
+        }
+        return parts.joined(separator: "  ·  ")
+    }
+
+    private var smArchHint: String {
+        switch viewModel.gpuInfo.architecture {
+        case .turing: return "sm_75"
+        case .ampere: return "sm_86"
+        case .ada: return "sm_89"
+        case .blackwell: return "sm_120"
+        case .hopper: return "sm_90"
+        case .unknown: return "sm_xx"
+        }
+    }
+
+    private var dlssSetupPopover: some View {
+        let cmd = "sudo ./install.sh --dlss=yes"
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(NVTheme.accent)
+                Text(l.t("Card có hỗ trợ DLSS 4 (Chưa cài gói NGX)", "GPU Supports DLSS 4 (NGX Runtime Not Installed)"))
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(NVTheme.textPrimary)
+            }
+
+            Text(l.t(
+                "GPU \(viewModel.gpuInfo.shortDisplayName) (\(smArchHint)) có đầy đủ nhân Tensor Core chạy DLSS 4. Khi cài driver mặc định bước tải ~750 MB NVIDIA NGX bị bỏ qua ([y/N]).",
+                "\(viewModel.gpuInfo.shortDisplayName) (\(smArchHint)) has Tensor Cores and fully supports DLSS 4. The upstream driver installer skips the optional ~750 MB NVIDIA NGX download by default ([y/N])."
+            ))
+            .font(.system(size: 11.5))
+            .foregroundStyle(NVTheme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            Text(l.t(
+                "Mở Terminal trong thư mục bộ cài driver (pkgroot) rồi chạy:",
+                "Run this in Terminal inside your extracted driver installer folder (pkgroot):"
+            ))
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(NVTheme.textPrimary)
+
+            HStack(spacing: 8) {
+                Text(cmd)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(NVTheme.accent)
+                    .textSelection(.enabled)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(cmd, forType: .string)
+                    showDlssSetupPopover = false
+                    viewModel.showToast(
+                        l.t("Đã sao chép lệnh cài DLSS 4: \(cmd)", "Copied DLSS 4 install command: \(cmd)"),
+                        isError: false
+                    )
+                } label: {
+                    Text(l.t("Sao chép", "Copy"))
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(NVTheme.accent, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(8)
+            .background(NVTheme.canvasBg, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+
+            Text(l.t(
+                "Lưu ý: Game Windows qua Wine/CrossOver dùng mục riêng (nvk-runtime install-dlss). Thư mục /Library/NullMoth/dlss dùng cho MetalFX DLSS gốc trên macOS.",
+                "Note: Wine/CrossOver games use nvk-runtime install-dlss separately. /Library/NullMoth/dlss enables native macOS MetalFX DLSS 4."
+            ))
+            .font(.system(size: 10.5))
+            .foregroundStyle(NVTheme.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(width: 400)
+        .background(NVTheme.surface)
     }
 
     private var telemetryStatusLabel: String {
@@ -312,12 +417,12 @@ struct DashboardView: View {
         HStack(alignment: .top, spacing: 14) {
             ProCard(padding: 16) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 8) {
-                        Text(l.t("Biểu đồ thời gian thực", "Live Telemetry"))
+                    HStack(spacing: 6) {
+                        Text(l.t("Biểu đồ GPU", "Telemetry"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(NVTheme.textPrimary)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.82)
+                            .fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: 4)
                         ProPillSelector(
                             options: [

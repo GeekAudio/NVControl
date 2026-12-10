@@ -150,12 +150,12 @@ struct ProPillSelector: View {
                     }
                 } label: {
                     Text(opt.label)
-                        .font(.system(size: 11, weight: active ? .semibold : .regular))
+                        .font(.system(size: 10.5, weight: active ? .semibold : .regular))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(active ? NVTheme.textPrimary : NVTheme.textSecondary)
-                        .padding(.horizontal, 8.5)
-                        .padding(.vertical, 4.5)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 4)
                         .background(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(active ? NVTheme.controlActive : Color.clear)

@@ -216,7 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         let content = MainWindowView(viewModel: viewModel)
         let hosting = NSHostingController(rootView: content)
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 730),
+            contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPo
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(red: 0.067, green: 0.075, blue: 0.086, alpha: 1.0)
         window.appearance = NSAppearance(named: .darkAqua)
-        window.minSize = NSSize(width: 900, height: 600)
+        window.minSize = NSSize(width: 960, height: 620)
         window.delegate = self
         window.center()
         window.contentViewController = hosting
