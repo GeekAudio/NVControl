@@ -13,6 +13,7 @@ public enum SettingStorage: String, Codable, Sendable {
     case confUserBlock
     case confTopLevel
     case bootArg
+    case bootArgFlag
 }
 
 public enum SettingEffect: String, Codable, Sendable {
@@ -505,6 +506,42 @@ public enum DriverCatalog {
             defaultDescription: "Off"
         ),
         SettingDescriptor(
+            id: "nvk-bar-vram",
+            group: .performance,
+            title: "BAR1 Host-Visible VRAM (NVK_BAR_VRAM)",
+            subtitle: "Place host-visible Vulkan buffers in BAR1 VRAM; turn Off to force GART System RAM on Small-BAR 256 MB GPUs.",
+            storage: .confUserBlock,
+            key: "NVK_BAR_VRAM",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On",
+            archNote: "Set Off (0) when troubleshooting 256 MB Small-BAR Turing/Ampere cards without Resizable BAR."
+        ),
+        SettingDescriptor(
+            id: "maxpower-mw",
+            group: .performance,
+            title: "Desktop GPU Power Limit (NVRM_610_MAXPOWER_MW)",
+            subtitle: "Request a maximum GPU power budget in milliwatts for desktop cards (e.g. 250000 = 250 W; 0 = VBIOS default).",
+            storage: .confUserBlock,
+            key: "NVRM_610_MAXPOWER_MW",
+            kind: .integer(min: 0, max: 600000, step: 5000, unit: "mW"),
+            effect: .relaunchApp,
+            defaultDescription: "VBIOS Default",
+            archNote: "Desktop Ampere / Ada / Blackwell power budget control (laptops use nvrmtgp=1 instead)."
+        ),
+        SettingDescriptor(
+            id: "event-wait",
+            group: .performance,
+            title: "Event-Driven GPU Sync Wait (NVRM_EVENT_WAIT)",
+            subtitle: "Use kernel event interrupts when waiting on GPU work; Off (0) polls for lower latency at slightly higher CPU use.",
+            storage: .confUserBlock,
+            key: "NVRM_EVENT_WAIT",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Auto",
+            archNote: "Tuned for Blackwell (RTX 50), Ada, Ampere, and Turing; Off (0) cuts dispatch latency in compute/games."
+        ),
+        SettingDescriptor(
             id: "nvk-zcull",
             group: .performance,
             title: "Hardware ZCULL Early-Z",
@@ -620,6 +657,70 @@ public enum DriverCatalog {
             effect: .relaunchApp,
             defaultDescription: "Off",
             archNote: "Uses Ada / Blackwell TTU hardware ray query in NVK (v3.4+); safely ignored on older drivers."
+        ),
+        SettingDescriptor(
+            id: "nvk-curves",
+            group: .performance,
+            title: "Hardware RT Curve Primitives (NVK_CURVES)",
+            subtitle: "Enable Metal-style ray-traced hair & curve geometry acceleration in NVK.",
+            storage: .confUserBlock,
+            key: "NVK_CURVES",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Off",
+            archNote: "Designed for Ada (RTX 40) and Blackwell (RTX 50) ray-tracing pipelines."
+        ),
+        SettingDescriptor(
+            id: "nvconv",
+            group: .performance,
+            title: "Verified MPS Convolution Fast Path (NVMTL_NVCONV)",
+            subtitle: "Accelerate Metal Performance Shaders (CoreML) 2D convolutions with runtime-verified NVIDIA kernels.",
+            storage: .confUserBlock,
+            key: "NVMTL_NVCONV",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On"
+        ),
+        SettingDescriptor(
+            id: "nvconv-tc64",
+            group: .performance,
+            title: "Vectorized FP32 & 64×64 Tensor-Core Kernels (NVMTL_NVCONV_TC64)",
+            subtitle: "Enable expanded float4 FP32 (bv128/bv64/c4k1) and 64×64 cooperative-matrix Tensor-Core conv candidates.",
+            storage: .confUserBlock,
+            key: "NVMTL_NVCONV_TC64",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On",
+            archNote: "Supports Turing SM75 through Blackwell SM120 (<= 27.1 KB shared mem); requires driver with PR #56."
+        ),
+        SettingDescriptor(
+            id: "nvconv-mma",
+            group: .performance,
+            title: "NVConv Tensor-Core HMMA Path (NVMTL_NVCONV_MMA)",
+            subtitle: "Use cooperative-matrix Tensor-Core kernels inside NVConv; turn Off to force pure float4 FP32 kernels.",
+            storage: .confUserBlock,
+            key: "NVMTL_NVCONV_MMA",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On",
+            archNote: "Turn Off on GTX 16xx / Turing T-series (no Tensor Cores) to run pure FP32 float4 tiles cleanly."
+        ),
+        SettingDescriptor(
+            id: "nvconv-tf32",
+            group: .performance,
+            title: "CoreML / MPS Tensor-Core Precision (NVMTL_NVCONV_TF32)",
+            subtitle: "Opt-in FP16-input / FP32-accum Tensor-Core tolerance (strictly locked to FP32-verified epilogue) for huge ML gains.",
+            storage: .confUserBlock,
+            key: "NVMTL_NVCONV_TF32",
+            kind: .choice([
+                EnumOption(value: "0", label: "Strict FP32 (Default)"),
+                EnumOption(value: "1", label: "TF32 Tight"),
+                EnumOption(value: "2", label: "TF32 Balanced"),
+                EnumOption(value: "3", label: "TF32 Fast (Max ML)")
+            ]),
+            effect: .relaunchApp,
+            defaultDescription: "Strict FP32 (0)",
+            archNote: "Requires RTX Tensor Cores (RTX 20 / 30 / 40 / 50); safely ignored on GTX 16xx or stock drivers."
         ),
         SettingDescriptor(
             id: "ws-rt-gate",
@@ -745,6 +846,42 @@ public enum DriverCatalog {
             kind: .toggle,
             effect: .reboot,
             defaultDescription: "Firmware Default"
+        ),
+        SettingDescriptor(
+            id: "nvrm-noflip",
+            group: .kernel,
+            title: "Safe Copy-Path Scanout (-nvrmnoflip)",
+            subtitle: "Keep desktop compositing on the finished-copy path instead of zero-copy flip to fix cursor flicker or 60s black screen.",
+            storage: .bootArgFlag,
+            key: "-nvrmnoflip",
+            kind: .toggle,
+            effect: .reboot,
+            defaultDescription: "Off",
+            archNote: "Recommended fallback for Turing, Small-BAR (256 MB), and hybrid iGPU machines experiencing flashing."
+        ),
+        SettingDescriptor(
+            id: "nvrm-settle",
+            group: .kernel,
+            title: "Turing Firmware Settle Delay (nvrmsettle)",
+            subtitle: "Extra delay in milliseconds before enabling display output (10000 ms fixes Turing AppleKeyStore boot loops).",
+            storage: .bootArg,
+            key: "nvrmsettle",
+            kind: .integer(min: 0, max: 30000, step: 1000, unit: "ms"),
+            effect: .reboot,
+            defaultDescription: "Auto",
+            archNote: "Essential on GTX 16 / RTX 20 (Turing) cards that loop at AppleKeyStore during startup."
+        ),
+        SettingDescriptor(
+            id: "nvrm-nopm",
+            group: .kernel,
+            title: "Disable NVRM Sleep / PM Hooks (-nvrmnopm)",
+            subtitle: "Keep NVRM out of macOS power-management sleep transitions on desktops with unstable sleep/wake.",
+            storage: .bootArgFlag,
+            key: "-nvrmnopm",
+            kind: .toggle,
+            effect: .reboot,
+            defaultDescription: "Off",
+            archNote: "Useful on desktop Turing / Ampere / Blackwell rigs that lose display output after sleep."
         ),
         SettingDescriptor(
             id: "multigpu",

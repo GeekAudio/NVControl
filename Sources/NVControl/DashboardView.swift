@@ -44,6 +44,14 @@ struct DashboardView: View {
 
                         HStack(spacing: 14) {
                             heroSpec("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
+                            if let bar1 = viewModel.gpuInfo.bar1SizeMB {
+                                let barLabel = bar1 >= 1024 ? "\(bar1 / 1024) GB" : "\(bar1) MB"
+                                heroSpec(
+                                    viewModel.gpuInfo.isSmallBar
+                                        ? l.t("BAR1 \(barLabel) (Small-BAR)", "BAR1 \(barLabel) (Small-BAR)")
+                                        : l.t("BAR1 \(barLabel) (ReBAR)", "BAR1 \(barLabel) (Full ReBAR)")
+                                )
+                            }
                             if let limit = viewModel.smi.powerLimitEnforcedW {
                                 heroSpec(String(format: "%.0f W TGP", limit))
                             }
@@ -90,11 +98,21 @@ struct DashboardView: View {
                 Rectangle().fill(NVTheme.hairline).frame(height: 1)
 
                 HStack(spacing: 10) {
-                    if viewModel.gpuInfo.dlssInstalled {
+                    if !viewModel.gpuInfo.hasTensorCores {
+                        StatusPill(text: l.t("GTX · Không có Tensor/RT Core", "GTX · No Tensor/RT Cores"), tone: .neutral)
+                    } else if viewModel.gpuInfo.dlssInstalled {
                         let ver = viewModel.gpuInfo.dlssVersion.map { " \($0)" } ?? ""
                         StatusPill(text: "NGX DLSS 4\(ver)", tone: .positive, icon: "sparkles")
                     } else {
                         StatusPill(text: l.t("Chưa cài NGX DLSS", "NGX DLSS Not Found"), tone: .neutral)
+                    }
+
+                    if viewModel.gpuInfo.isSmallBar {
+                        StatusPill(
+                            text: l.t("Small-BAR · Đã kích hoạt chế độ an toàn", "Small-BAR · Safe Presets Active"),
+                            tone: .warning,
+                            icon: "exclamationmark.shield"
+                        )
                     }
 
                     if viewModel.gpuInfo.supportsRaytracing {
@@ -389,7 +407,7 @@ struct DashboardView: View {
                                             )
                                         }
                                     }
-                                    Text(l.presetSubtitle(preset, arch: viewModel.gpuInfo.architecture))
+                                    Text(l.presetSubtitle(preset, arch: viewModel.gpuInfo.architecture, isSmallBar: viewModel.gpuInfo.isSmallBar))
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(NVTheme.textSecondary)
                                         .multilineTextAlignment(.leading)

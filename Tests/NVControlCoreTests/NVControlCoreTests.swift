@@ -345,11 +345,121 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertEqual(hwrtQuery.key, "NVK_HWRT_QUERY")
         XCTAssertEqual(try ConfigEngine.normalize(hwrtQuery, rawValue: "1"), "1")
 
-        var k = KernelTelemetry()
-        k.vramPrezeroHits = 190
-        k.vramPrezeroMisses = 10
-        k.vramPrezeroPoolBytes = 52 * 1024 * 1024
-        XCTAssertEqual(k.vramPrezeroHitRatePct, 95.0, accuracy: 0.01)
-        XCTAssertEqual(k.vramPrezeroPoolMiB, 52.0, accuracy: 0.01)
+        let k = KernelTelemetry()
+        var km = k
+        km.vramPrezeroHits = 190
+        km.vramPrezeroMisses = 10
+        km.vramPrezeroPoolBytes = 52 * 1024 * 1024
+        XCTAssertEqual(km.vramPrezeroHitRatePct, 95.0, accuracy: 0.01)
+        XCTAssertEqual(km.vramPrezeroPoolMiB, 52.0, accuracy: 0.01)
+    }
+
+    func testMultiGpuArchitectureBar1AndTensorCoreDetection() {
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA T500"), .turing)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA T550 Laptop GPU"), .turing)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA T1200 Laptop GPU"), .turing)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA GeForce GTX 1660 SUPER"), .turing)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA RTX A500 Laptop GPU"), .ampere)
+        XCTAssertEqual(GpuArchitecture.detect(from: "NVIDIA RTX PRO 6000 Blackwell"), .blackwell)
+
+        XCTAssertFalse(GpuArchitecture.detectHasTensorCores(from: "NVIDIA GeForce GTX 1660 SUPER"))
+        XCTAssertFalse(GpuArchitecture.detectHasTensorCores(from: "NVIDIA T1200 Laptop GPU"))
+        XCTAssertTrue(GpuArchitecture.detectHasTensorCores(from: "NVIDIA GeForce RTX 2060 SUPER"))
+        XCTAssertTrue(GpuArchitecture.detectHasTensorCores(from: "NVIDIA GeForce RTX 3080"))
+        XCTAssertTrue(GpuArchitecture.detectHasTensorCores(from: "NVIDIA GeForce RTX 4050 Laptop GPU"))
+        XCTAssertTrue(GpuArchitecture.detectHasTensorCores(from: "NVIDIA GeForce RTX 5060"))
+
+        let fullBar = "bar0@0x10:0x80000000+0x1000000 bar1@0x14:0x7c00000000+0x200000000 bar2@0x1c:0x7e00000000+0x2000000 "
+        XCTAssertEqual(SystemAccess.parseBar1SizeMB(fromNvrmBars: fullBar), 8192)
+        let smallBar = "bar0@0x10:0x80000000+0x1000000 bar1@0x14:0x7c00000000+0x10000000 bar2@0x1c:0x7e00000000+0x2000000 "
+        XCTAssertEqual(SystemAccess.parseBar1SizeMB(fromNvrmBars: smallBar), 256)
+
+        var gpu = GpuHardwareInfo()
+        gpu.recommendedVramMB = 8192
+        gpu.bar1SizeMB = 256
+        XCTAssertTrue(gpu.isSmallBar)
+        gpu.bar1SizeMB = 8192
+        XCTAssertFalse(gpu.isSmallBar)
+    }
+
+    func testBareBootArgFlagRoundTripForTuringAndSmallBar() throws {
+        let base = "keepsyms=1 alcid=11 nvfb=1 nvaccel=1"
+        let planOn = try ConfigEngine.buildPlan(
+            desiredValues: ["nvrm-noflip": "1", "nvrm-nopm": "1", "nvrm-settle": "10000"],
+            currentConfText: "",
+            currentBootArgs: base
+        )
+        XCTAssertEqual(planOn.changes.count, 3)
+        XCTAssertTrue(planOn.needsReboot)
+        let newArgs = try XCTUnwrap(planOn.newBootArgs)
+        XCTAssertTrue(newArgs.split(separator: " ").contains("-nvrmnoflip"))
+        XCTAssertFalse(newArgs.contains("-nvrmnoflip="))
+        XCTAssertTrue(newArgs.split(separator: " ").contains("-nvrmnopm"))
+        XCTAssertFalse(newArgs.contains("-nvrmnopm="))
+        XCTAssertEqual(ConfigEngine.bootArgGet(from: newArgs, key: "nvrmsettle"), "10000")
+
+        let readBack = ConfigEngine.readAllValues(confText: "", bootArgs: newArgs)
+        XCTAssertEqual(readBack["nvrm-noflip"], "1")
+        XCTAssertEqual(readBack["nvrm-nopm"], "1")
+        XCTAssertEqual(readBack["nvrm-settle"], "10000")
+
+        // Turning off removes bare token cleanly
+        let planOff = try ConfigEngine.buildPlan(
+            desiredValues: ["nvrm-noflip": "0", "nvrm-nopm": nil],
+            currentConfText: "",
+            currentBootArgs: newArgs
+        )
+        let afterOff = try XCTUnwrap(planOff.newBootArgs)
+        XCTAssertFalse(afterOff.contains("-nvrmnoflip"))
+        XCTAssertFalse(afterOff.contains("-nvrmnopm"))
+        XCTAssertTrue(afterOff.contains("nvrmsettle=10000"))
+
+        // Setting "0" on an already-absent bare flag produces zero phantom changes
+        let noopPlan = try ConfigEngine.buildPlan(
+            desiredValues: ["nvrm-noflip": "0"],
+            currentConfText: "",
+            currentBootArgs: base
+        )
+        XCTAssertTrue(noopPlan.isEmpty)
+    }
+
+    func testSmallBarAndGtxPresetsAreSafeAndMutuallyExclusive() {
+        for isSmallBar in [false, true] {
+            for hasTC in [false, true] {
+                for arch in [GpuArchitecture.turing, .ampere, .ada, .blackwell] {
+                    let presets = DriverPresets.all(for: arch, isSmallBar: isSmallBar, hasTensorCores: hasTC)
+                    XCTAssertEqual(presets.count, 4)
+                    if isSmallBar {
+                        XCTAssertEqual(presets[0].values["local-map-sysmem"] ?? nil, "1")
+                        XCTAssertEqual(presets[0].values["vram-spill"] ?? nil, "1")
+                    }
+                    if !hasTC {
+                        XCTAssertEqual(presets[0].values["nvconv-mma"] ?? nil, "0")
+                    }
+                    for chosen in presets {
+                        var state: [String: String?] = [:]
+                        for (k, v) in chosen.values { state[k] = v }
+                        let matched = presets.filter { cand in
+                            cand.values.allSatisfy { (k, expected) in (state[k] ?? nil) == expected }
+                        }
+                        XCTAssertEqual(matched.map(\.id), [chosen.id])
+                    }
+                }
+            }
+        }
+    }
+
+    func testMultiGpuNvconvPowerAndZinkAllowlist() throws {
+        XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["maxpower-mw"]!, rawValue: "250000"), "250000")
+        XCTAssertThrowsError(try ConfigEngine.normalize(DriverCatalog.byId["maxpower-mw"]!, rawValue: "900000"))
+        XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["event-wait"]!, rawValue: "0"), "0")
+        XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["nvk-curves"]!, rawValue: "1"), "1")
+        XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["nvk-bar-vram"]!, rawValue: "0"), "0")
+        XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["nvconv-tf32"]!, rawValue: "3"), "3")
+        XCTAssertThrowsError(try ConfigEngine.normalize(DriverCatalog.byId["nvconv-tf32"]!, rawValue: "9"))
+        XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NVKZINK_ASYNC_PRESENT"))
+        XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NULLMOTH_PRESENT_MAILBOX"))
+        XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NVKZINK_OBS_COMPAT"))
+        XCTAssertFalse(SystemAccess.allowedZinkEnvKeys.contains("DYLD_INSERT_LIBRARIES"))
     }
 }

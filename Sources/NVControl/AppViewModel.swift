@@ -161,6 +161,7 @@ final class AppViewModel {
     var smi: SmiSnapshot = SmiSnapshot()
     var kernel: KernelTelemetry = KernelTelemetry()
     var liveControls: LiveKernelControls = LiveKernelControls()
+    var liveZink: LiveZinkControls = LiveZinkControls()
     var liveColorTone: LiveColorTone = LiveColorTone()
     var history: [TelemetrySample] = []
 
@@ -230,7 +231,11 @@ final class AppViewModel {
     }
 
     var presets: [PerformancePreset] {
-        DriverPresets.all(for: gpuInfo.architecture)
+        DriverPresets.all(
+            for: gpuInfo.architecture,
+            isSmallBar: gpuInfo.isSmallBar,
+            hasTensorCores: gpuInfo.hasTensorCores
+        )
     }
 
     var currentPlan: ApplyPlan? {
@@ -511,6 +516,37 @@ final class AppViewModel {
         }
     }
 
+    func setLiveZinkEnv(key: String, value: String?) async {
+        do {
+            try await SystemAccess.setLiveZinkEnv(key: key, value: value)
+            liveZink = await SystemAccess.readLiveZinkControls()
+            let desc = value.map { "\(key)=\($0)" } ?? "\(key) (Default)"
+            showToast(
+                l10n.t("Đã áp dụng ngay \(desc) cho các app OpenGL/Zink mở mới (không cần reboot).",
+                       "Applied \(desc) live for newly launched OpenGL/Zink apps (no reboot)."),
+                isError: false
+            )
+        } catch {
+            liveZink = await SystemAccess.readLiveZinkControls()
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func resetLiveZinkDefaults() async {
+        do {
+            try await SystemAccess.resetAllLiveZinkEnv()
+            liveZink = await SystemAccess.readLiveZinkControls()
+            showToast(
+                l10n.t("Đã xóa toàn bộ ghi đè OpenGL/Zink về mặc định driver.",
+                       "Cleared all live OpenGL/Zink overrides back to driver defaults."),
+                isError: false
+            )
+        } catch {
+            liveZink = await SystemAccess.readLiveZinkControls()
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
     func reloadConfigAndSystem() async {
         // Offload all disk reads, 50MB+ binary SHA-256 hashing, and cache tree traversal off @MainActor
         async let confTask: String = Task.detached(priority: .utility) { SystemAccess.readConfText() }.value
@@ -519,8 +555,9 @@ final class AppViewModel {
         async let binsTask: [DriverBinaryInfo] = Task.detached(priority: .utility) { SystemAccess.readDriverBinaries() }.value
         async let backupsTask: [BackupEntry] = Task.detached(priority: .utility) { SystemAccess.listBackups() }.value
         async let cacheTask: Int64 = Task.detached(priority: .utility) { SystemAccess.computeShaderCacheBytes() }.value
+        async let zinkTask = SystemAccess.readLiveZinkControls()
 
-        let (confText, bootArgs, kexts, bins, bks, cacheSize) = await (confTask, bootTask, kextsTask, binsTask, backupsTask, cacheTask)
+        let (confText, bootArgs, kexts, bins, bks, cacheSize, zinkState) = await (confTask, bootTask, kextsTask, binsTask, backupsTask, cacheTask, zinkTask)
 
         rawConfText = confText
         rawBootArgs = bootArgs
@@ -536,6 +573,7 @@ final class AppViewModel {
         backups = bks
         shaderCacheBytes = cacheSize
         liveControls = SystemAccess.readLiveKernelControls()
+        liveZink = zinkState
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         refreshDisplays()
     }

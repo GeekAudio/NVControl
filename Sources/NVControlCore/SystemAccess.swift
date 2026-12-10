@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import IOKit
 import Metal
 
 public struct DriverBinaryInfo: Identifiable, Equatable, Sendable {
@@ -32,6 +33,32 @@ public struct LiveKernelControls: Equatable, Sendable {
         self.iopAsync = iopAsync
         self.surfaceGpuOn = surfaceGpuOn
         self.vramPrezero = vramPrezero
+    }
+}
+
+public struct LiveZinkControls: Equatable, Sendable {
+    public var asyncPresent: String?
+    public var presentMailbox: String?
+    public var glthread: String?
+    public var presentMode: String?
+    public var obsCompat: String?
+
+    public init(
+        asyncPresent: String? = nil,
+        presentMailbox: String? = nil,
+        glthread: String? = nil,
+        presentMode: String? = nil,
+        obsCompat: String? = nil
+    ) {
+        self.asyncPresent = asyncPresent
+        self.presentMailbox = presentMailbox
+        self.glthread = glthread
+        self.presentMode = presentMode
+        self.obsCompat = obsCompat
+    }
+
+    public var hasAnyOverride: Bool {
+        asyncPresent != nil || presentMailbox != nil || glthread != nil || presentMode != nil || obsCompat != nil
     }
 }
 
@@ -127,6 +154,91 @@ public enum SystemAccess {
         "debug.nvrmfb_vram_prezero"
     ]
 
+    public static let allowedZinkEnvKeys: Set<String> = [
+        "NVKZINK_ASYNC_PRESENT",
+        "NULLMOTH_PRESENT_MAILBOX",
+        "NVKZINK_GLTHREAD",
+        "NVKZINK_PRESENT",
+        "NVKZINK_OBS_COMPAT"
+    ]
+
+    public static func readLiveZinkControls() async -> LiveZinkControls {
+        func readOne(_ key: String) async -> String? {
+            let res = await runProcess(executable: "/bin/launchctl", arguments: ["getenv", key], timeoutSeconds: 2.0)
+            guard res.exitCode == 0 else { return nil }
+            let trimmed = res.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+        async let asyncP = readOne("NVKZINK_ASYNC_PRESENT")
+        async let mailbox = readOne("NULLMOTH_PRESENT_MAILBOX")
+        async let glt = readOne("NVKZINK_GLTHREAD")
+        async let pres = readOne("NVKZINK_PRESENT")
+        async let obs = readOne("NVKZINK_OBS_COMPAT")
+        return await LiveZinkControls(
+            asyncPresent: asyncP,
+            presentMailbox: mailbox,
+            glthread: glt,
+            presentMode: pres,
+            obsCompat: obs
+        )
+    }
+
+    public static func setLiveZinkEnv(key: String, value: String?) async throws {
+        guard allowedZinkEnvKeys.contains(key) else {
+            throw SystemCommandError.executionFailed("Refused invalid Zink environment key: \(key)")
+        }
+        if let value, !value.isEmpty {
+            let allowedValues: Set<String> = key == "NVKZINK_PRESENT"
+                ? ["auto", "native", "gpu", "cpu"]
+                : ["0", "1"]
+            guard allowedValues.contains(value) else {
+                throw SystemCommandError.executionFailed("Refused invalid value '\(value)' for \(key)")
+            }
+            let res = await runProcess(executable: "/bin/launchctl", arguments: ["setenv", key, value], timeoutSeconds: 3.0)
+            if res.exitCode != 0 {
+                throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "launchctl setenv failed" : res.stderr)
+            }
+        } else {
+            let res = await runProcess(executable: "/bin/launchctl", arguments: ["unsetenv", key], timeoutSeconds: 3.0)
+            if res.exitCode != 0 {
+                throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "launchctl unsetenv failed" : res.stderr)
+            }
+        }
+    }
+
+    public static func resetAllLiveZinkEnv() async throws {
+        for key in allowedZinkEnvKeys.sorted() {
+            try await setLiveZinkEnv(key: key, value: nil)
+        }
+    }
+
+    public static func parseBar1SizeMB(fromNvrmBars raw: String) -> Int? {
+        for token in raw.split(whereSeparator: \.isWhitespace) {
+            let s = String(token)
+            guard s.hasPrefix("bar1@"), let plusIdx = s.firstIndex(of: "+") else { continue }
+            let sizePart = String(s[s.index(after: plusIdx)...])
+            let clean = sizePart.hasPrefix("0x") || sizePart.hasPrefix("0X")
+                ? String(sizePart.dropFirst(2))
+                : sizePart
+            if let bytes = UInt64(clean, radix: 16), bytes > 0 {
+                return Int(bytes / (1024 * 1024))
+            }
+        }
+        return nil
+    }
+
+    public static func readBar1SizeMB() -> Int? {
+        guard let matching = IOServiceMatching("NVRM") else { return nil }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != IO_OBJECT_NULL else { return nil }
+        defer { IOObjectRelease(service) }
+        guard let prop = IORegistryEntryCreateCFProperty(service, "nvrm-bars" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue(),
+              let str = prop as? String else {
+            return nil
+        }
+        return parseBar1SizeMB(fromNvrmBars: str)
+    }
+
     public static func readDriverVersion() -> String? {
         guard let raw = try? String(contentsOfFile: "/Library/NullMoth/driver-version", encoding: .utf8) else {
             return nil
@@ -199,7 +311,9 @@ public enum SystemAccess {
         if let dev = chosen {
             info.name = dev.name
             info.architecture = GpuArchitecture.detect(from: dev.name)
+            info.hasTensorCores = GpuArchitecture.detectHasTensorCores(from: dev.name)
             info.recommendedVramMB = Int(dev.recommendedMaxWorkingSetSize / (1024 * 1024))
+            info.bar1SizeMB = readBar1SizeMB()
             info.hasUnifiedMemory = dev.hasUnifiedMemory
             info.metalDetected = true
             info.supportsRaytracing = dev.supportsRaytracing
@@ -531,7 +645,8 @@ public enum SystemAccess {
             String(format: "Host RAM: %.1f GiB", hostRAMGiB),
             "GPU: \(gpu.name) [\(gpu.architecture.rawValue)]",
             "Driver Package Version: \(readDriverVersion() ?? "unknown")",
-            "Metal Working Set: \(gpu.recommendedVramMB) MB (detected=\(gpu.metalDetected))",
+            "Metal Working Set: \(gpu.recommendedVramMB) MB (detected=\(gpu.metalDetected), tensorCores=\(gpu.hasTensorCores))",
+            "BAR1 Aperture: \(gpu.bar1SizeMB.map { "\($0) MB (\($0 < gpu.recommendedVramMB ? "Small-BAR" : "Full-BAR"))" } ?? "unknown")",
             ""
         ]
 

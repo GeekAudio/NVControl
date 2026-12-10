@@ -27,19 +27,32 @@ public enum GpuArchitecture: String, Sendable {
         }
         if u.contains("3090") || u.contains("3080") || u.contains("3070") || u.contains("3060") || u.contains("3050")
             || u.contains("GA1") || u.contains("AMPERE")
-            || u.contains("A1000") || u.contains("A2000") || u.contains("A3000") || u.contains("A4000")
+            || u.contains("A500") || u.contains("A1000") || u.contains("A2000") || u.contains("A3000") || u.contains("A4000")
             || u.contains("A4500") || u.contains("A5000") || u.contains("A5500") || u.contains("A6000") {
             return .ampere
         }
-        if u.contains("2080") || u.contains("2070") || u.contains("2060") || u.contains("1660") || u.contains("1650")
-            || u.contains("TU1") || u.contains("TURING") || u.contains("TITAN RTX") || u.contains("QUADRO RTX")
-            || u.contains("T400") || u.contains("T600") || u.contains("T1000") || u.contains("T2000") {
+        if u.contains("2080") || u.contains("2070") || u.contains("2060") || u.contains("1660") || u.contains("1650") || u.contains("1630")
+            || u.contains("TU1") || u.contains("TURING") || u.contains("TITAN RTX") || u.contains("QUADRO RTX") || u.contains("QUADRO T")
+            || u.contains("T400") || u.contains("T500") || u.contains("T550") || u.contains("T600")
+            || u.contains("T1000") || u.contains("T1200") || u.contains("T2000") {
             return .turing
         }
         if u.contains("H100") || u.contains("H200") || u.contains("GH1") || u.contains("HOPPER") {
             return .hopper
         }
         return .unknown
+    }
+
+    public static func detectHasTensorCores(from name: String) -> Bool {
+        let u = name.uppercased()
+        if u.contains("GTX 16") || u.contains("1660") || u.contains("1650") || u.contains("1630")
+            || u.contains("TU116") || u.contains("TU117")
+            || u.contains("QUADRO T")
+            || u.contains("T400") || u.contains("T500") || u.contains("T550") || u.contains("T600")
+            || u.contains("T1000") || u.contains("T1200") || u.contains("T2000") {
+            return false
+        }
+        return true
     }
 }
 
@@ -154,6 +167,8 @@ public struct GpuHardwareInfo: Equatable, Sendable {
     public var name: String = "NVIDIA GPU"
     public var architecture: GpuArchitecture = .unknown
     public var recommendedVramMB: Int = 0
+    public var bar1SizeMB: Int? = nil
+    public var hasTensorCores: Bool = true
     public var hasUnifiedMemory: Bool = false
     public var metalDetected: Bool = false
     public var supportsRaytracing: Bool = false
@@ -161,6 +176,11 @@ public struct GpuHardwareInfo: Equatable, Sendable {
     public var dlssVersion: String? = nil
     public var dlssHasRayReconstruction: Bool = false
     public var dlssHasFrameGen: Bool = false
+
+    public var isSmallBar: Bool {
+        guard let bar1 = bar1SizeMB, bar1 > 0, recommendedVramMB > 0 else { return false }
+        return bar1 < recommendedVramMB
+    }
 
     public init() {}
 }

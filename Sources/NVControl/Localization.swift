@@ -73,17 +73,20 @@ struct L10n: Sendable {
         }
     }
 
-    func presetSubtitle(_ preset: PerformancePreset, arch: GpuArchitecture) -> String {
+    func presetSubtitle(_ preset: PerformancePreset, arch: GpuArchitecture, isSmallBar: Bool = false) -> String {
         switch preset.id {
         case "balanced-apps":
-            return t("Bật nén màu DCC, BAR1 VRAM, Shared VRAM & Hazard cho ứng dụng; giữ WindowServer nguyên bản.",
-                     "DCC, BAR1 VRAM, Shared VRAM & Hazard for apps while keeping WindowServer untouched.")
+            return isSmallBar
+                ? t("Tối ưu an toàn Small-BAR: nén màu DCC, giữ descriptor trên RAM, bật VRAM spill & Hazard cho ứng dụng.",
+                    "Small-BAR safe profile: DCC, System-RAM descriptors, VRAM spill & Hazard for apps; WindowServer untouched.")
+                : t("Bật nén màu DCC, BAR1 VRAM, Shared VRAM & Hazard cho ứng dụng; giữ WindowServer nguyên bản.",
+                    "DCC, BAR1 VRAM, Shared VRAM & Hazard for apps while keeping WindowServer untouched.")
         case "max-gaming":
             return arch.supportsGDQ
                 ? t("Đầy đủ tối ưu Balanced + bật nối chuỗi compute phần cứng GDQ cho \(archLabel(arch)).",
                     "All Balanced tuning plus hardware Dependent-QMD chaining (GDQ) for \(archLabel(arch)).")
-                : t("Đầy đủ tối ưu đồ họa & giảm độ trễ khung hình tối đa.",
-                    "Full graphics optimizations tuned for lowest frame latency.")
+                : t("Đầy đủ tối ưu đồ họa & giảm độ trễ khung hình tối đa cho \(archLabel(arch)).",
+                    "Full graphics optimizations tuned for lowest frame latency on \(archLabel(arch)).")
         case "low-latency":
             return t("Cân bằng + hạ hàng đợi GPU xuống 4 khung hình để phản hồi chuột/phím nhạy nhất.",
                      "Balanced tuning plus reduced GPU queue depth (4 frames) for snappier input.")
@@ -116,6 +119,9 @@ struct L10n: Sendable {
         case "vram-headroom": return "VRAM dự phòng cho WindowServer"
         case "surfin-stage-batch": return "Gom batch tải lên IOSurface (v3.4+)"
         case "vram-spill": return "Tràn VRAM sang System RAM (NVK_VRAM_SPILL)"
+        case "nvk-bar-vram": return "Đặt Buffer Host-Visible lên BAR1 VRAM"
+        case "maxpower-mw": return "Giới hạn công suất GPU Desktop (mW)"
+        case "event-wait": return "Chờ đồng bộ sự kiện GPU (NVRM_EVENT_WAIT)"
         case "nvk-zcull": return "Loại bỏ chiều sâu phần cứng ZCULL"
         case "nvk-depth-compr": return "Nén Depth / Stencil trên VRAM"
         case "nvk-transfer-queue": return "Hàng đợi Copy Engine bất đồng bộ"
@@ -126,6 +132,11 @@ struct L10n: Sendable {
         case "dlss-fg": return "DLSS Frame Generation"
         case "hwrt": return "Ray Tracing phần cứng (RT Cores)"
         case "nvk-hwrt-query": return "Truy vấn Ray Tracing phần cứng NVK (v3.4+)"
+        case "nvk-curves": return "Ray Tracing tóc & đường cong (NVK_CURVES)"
+        case "nvconv": return "Tăng tốc tích chập MPS / CoreML (NVConv)"
+        case "nvconv-tc64": return "Nhân FP32 vector & Tensor-Core 64×64 (PR #56)"
+        case "nvconv-mma": return "Nhánh Tensor-Core HMMA trong NVConv"
+        case "nvconv-tf32": return "Độ chính xác Tensor-Core AI / CoreML (TF32)"
         case "ws-rt-gate": return "Ngưỡng VRAM mở khóa menu Ray Tracing"
         case "nvenc-hevc-444": return "Mã hóa phần cứng HEVC 4:4:4 & 10-bit"
         case "local-map-sysmem": return "Đặt Shader & Descriptor lên BAR1 VRAM"
@@ -154,6 +165,9 @@ struct L10n: Sendable {
         case "rtd3": return "Tiết kiệm điện Runtime D3 khi GPU nhàn rỗi"
         case "acpi-backlight": return "Điều chỉnh sáng màn hình qua ACPI"
         case "aspm": return "Tiết kiệm điện liên kết PCIe ASPM L1"
+        case "nvrm-noflip": return "Xuất hình Copy-Path an toàn (-nvrmnoflip)"
+        case "nvrm-settle": return "Độ trễ khởi tạo Firmware Turing (nvrmsettle)"
+        case "nvrm-nopm": return "Tắt móc Sleep / Power Management (-nvrmnopm)"
         case "multigpu": return "Hỗ trợ đa GPU NVIDIA (Thử nghiệm)"
         default: return d.title
         }
@@ -180,6 +194,9 @@ struct L10n: Sendable {
         case "vram-headroom": return "Dung lượng VRAM giữ trống cho macOS WindowServer & xuất hình khi game dùng gần đầy VRAM."
         case "surfin-stage-batch": return "Gom các lượt tải lên IOSurface theo batch để tăng tốc WindowServer, video và ứng dụng Metal (v3.4+)."
         case "vram-spill": return "Cho phép đẩy bớt dữ liệu VRAM sang RAM hệ thống thay vì báo hết bộ nhớ (hữu ích cho card 6–8 GB)."
+        case "nvk-bar-vram": return "Đặt buffer Vulkan host-visible lên BAR1 VRAM; tắt (0) để ép về GART System RAM trên card Small-BAR 256 MB."
+        case "maxpower-mw": return "Yêu cầu trần công suất GPU theo milliwatt cho card desktop RTX 30/40/50 (vd 250000 = 250 W; 0 = mặc định VBIOS)."
+        case "event-wait": return "Dùng ngắt sự kiện kernel khi chờ GPU; tắt (0) để chuyển sang polling giảm độ trễ (tối ưu cho Blackwell/Ada/Ampere)."
         case "nvk-zcull": return "Dùng khối ZCULL loại bỏ sớm pixel bị che khuất từ thông số NVRM."
         case "nvk-depth-compr": return "Bật nén không mất dữ liệu cho depth/stencil (D32F, D24S8, D16, S8) trong NVK."
         case "nvk-transfer-queue": return "Mở hàng đợi DMA Copy Engine riêng để tải texture/buffer song song với đồ họa."
@@ -190,6 +207,11 @@ struct L10n: Sendable {
         case "dlss-fg": return "Bật tạo khung hình bằng Optical Flow (DLSS Frame Generation)."
         case "hwrt": return "Bật tăng tốc Ray Tracing bằng nhân RT phần cứng cho các profile hỗ trợ (vd: Cyberpunk 2077)."
         case "nvk-hwrt-query": return "Bật tăng tốc phần cứng cho ray query ngay trong driver Vulkan NVK (v3.4+)."
+        case "nvk-curves": return "Bật tăng tốc phần cứng cho hình học dạng đường cong / tóc trong Ray Tracing NVK."
+        case "nvconv": return "Tăng tốc lớp tích chập 2D của Metal Performance Shaders (CoreML) bằng nhân NVIDIA tự xác minh độ chính xác."
+        case "nvconv-tc64": return "Bật bộ nhân FP32 float4 (bv128/bv64/c4k1) và Tensor-Core 64×64 (s64v/f64vf) từ PR #56."
+        case "nvconv-mma": return "Dùng nhân Tensor Core HMMA trong NVConv; tắt (0) trên GTX 16xx để chỉ chạy nhánh FP32 float4."
+        case "nvconv-tf32": return "Tuỳ chọn nạp FP16 / tích luỹ FP32 trên Tensor Core (vẫn khóa epilogue theo FP32) giúp tăng mạnh tốc độ ML & Geekbench."
         case "ws-rt-gate": return "Mức working-set tối thiểu báo về cho game để mở khóa tùy chọn Ray Tracing trong menu game."
         case "nvenc-hevc-444": return "Mở profile mã hóa phần cứng HEVC Main 4:4:4 và 4:4:4 10-bit trong VideoToolbox."
         case "local-map-sysmem": return "Đặt shader heap & descriptor lên BAR1 VRAM cho ứng dụng; máy Small-BAR tự rơi về RAM an toàn."
@@ -218,6 +240,9 @@ struct L10n: Sendable {
         case "rtd3": return "Đưa GPU laptop vào trạng thái ngủ sâu D3 khi không sử dụng để mát máy & tiết kiệm pin."
         case "acpi-backlight": return "Điều khiển độ sáng màn hình laptop thông qua ACPI (nvrmacpibl=1)."
         case "aspm": return "Bật PCIe ASPM L1 trên cổng gắn card (máy bàn nên giữ Mặc định tránh rơi card khi idle)."
+        case "nvrm-noflip": return "Giữ WindowServer ở đường copy an toàn thay vì zero-copy flip để sửa nháy con trỏ hoặc màn đen sau 60 giây."
+        case "nvrm-settle": return "Tăng độ trễ chờ firmware (ms) trước khi bật màn hình — đặt 10000 ms để sửa lỗi lặp AppleKeyStore trên Turing."
+        case "nvrm-nopm": return "Tách NVRM khỏi cây quản lý nguồn ngủ của macOS trên máy bàn bị mất màn hình sau khi sleep/wake."
         case "multigpu": return "Khởi tạo tăng tốc phần cứng cho nhiều card NVIDIA cùng lúc."
         default: return d.subtitle
         }
@@ -235,6 +260,26 @@ struct L10n: Sendable {
             return "Chỉ hoạt động trên GPU Ada (RTX 40) và Blackwell (RTX 50) có phần cứng Optical Flow."
         case "nvk-hwrt-query":
             return "Dùng nhân TTU phần cứng trên Ada / Blackwell trong NVK (v3.4+); tự động bỏ qua an toàn trên driver cũ."
+        case "nvk-bar-vram":
+            return "Nên tắt (0) khi xử lý sự cố card Turing/Ampere Small-BAR 256 MB không có Resizable BAR."
+        case "maxpower-mw":
+            return "Dành cho card máy bàn Ampere / Ada / Blackwell (laptop dùng boot-arg nvrmtgp=1)."
+        case "event-wait":
+            return "Tinh chỉnh cho Blackwell (RTX 50), Ada, Ampere và Turing; tắt (0) giúp giảm độ trễ dispatch."
+        case "nvk-curves":
+            return "Thiết kế cho pipeline Ray Tracing trên Ada (RTX 40) và Blackwell (RTX 50)."
+        case "nvconv-tc64":
+            return "Tương thích mọi đời từ Turing SM75 đến Blackwell SM120 (<= 27.1 KB shared mem); cần driver có PR #56."
+        case "nvconv-mma":
+            return "Tắt (0) trên GTX 16xx / Turing dòng T (không có Tensor Core) để chạy thuần FP32 float4 ổn định."
+        case "nvconv-tf32":
+            return "Cần Tensor Core (RTX 20 / 30 / 40 / 50); tự động bỏ qua an toàn trên GTX 16xx hoặc driver chưa có PR #56."
+        case "nvrm-noflip":
+            return "Giải pháp chính thức cho máy Turing, Small-BAR (256 MB) hoặc laptop hybrid bị chớp màn."
+        case "nvrm-settle":
+            return "Rất quan trọng cho dòng GTX 16 / RTX 20 (Turing) bị kẹt AppleKeyStore khi khởi động."
+        case "nvrm-nopm":
+            return "Hữu ích cho PC dùng Turing / Ampere / Blackwell bị lỗi đánh thức sau khi ngủ (sleep/wake)."
         default:
             return note
         }
@@ -255,6 +300,10 @@ struct L10n: Sendable {
         case ("gpu-boost", "apps"): return "Chỉ ứng dụng (Khuyên dùng)"
         case ("gpu-boost", "1"): return "Theo đợt (Burst)"
         case ("gpu-boost", "hold"): return "Giữ xung tối đa (Hold)"
+        case ("nvconv-tf32", "0"): return "FP32 chặt (Mặc định)"
+        case ("nvconv-tf32", "1"): return "TF32 Chính xác cao (1)"
+        case ("nvconv-tf32", "2"): return "TF32 Cân bằng (2)"
+        case ("nvconv-tf32", "3"): return "TF32 Nhanh nhất · Max ML (3)"
         default: return opt.label
         }
     }

@@ -17,12 +17,21 @@ public struct PerformancePreset: Identifiable, Hashable, Sendable {
 }
 
 public enum DriverPresets {
-    public static func all(for arch: GpuArchitecture) -> [PerformancePreset] {
+    public static func all(
+        for arch: GpuArchitecture,
+        isSmallBar: Bool = false,
+        hasTensorCores: Bool = true
+    ) -> [PerformancePreset] {
+        let localMapValue = isSmallBar ? "1" : "apps"
+        let vramSpillValue: String? = isSmallBar ? "1" : nil
+        let nvconvMmaValue: String? = hasTensorCores ? nil : "0"
+
         let gamingValues: [String: String?] = [
             "color-compression": "1",
-            "local-map-sysmem": "apps",
+            "local-map-sysmem": localMapValue,
             "shared-vram": "apps",
-            "shared-vram-budget": "512",
+            "shared-vram-budget": isSmallBar ? "256" : "512",
+            "vram-spill": vramSpillValue,
             "pretranslate": "apps",
             "pretranslate-threads": "4",
             "pipeline-threads": "8",
@@ -31,6 +40,7 @@ public enum DriverPresets {
             "hazard": "apps",
             "hazard-dispatch": "1",
             "image-layout-general": "1",
+            "nvconv-mma": nvconvMmaValue,
             "gdq-dq": arch.supportsGDQ ? "1" : nil,
             "queue-depth": arch.supportsGDQ ? nil : "6"
         ]
@@ -39,13 +49,16 @@ public enum DriverPresets {
             PerformancePreset(
                 id: "balanced-apps",
                 name: "Balanced Apps",
-                subtitle: "Recommended daily driver: DCC, BAR1 VRAM, Shared VRAM, and Hazard Tracking for apps; WindowServer stays untouched.",
+                subtitle: isSmallBar
+                    ? "Small-BAR safe daily profile: DCC, System-RAM descriptors, VRAM spill & Hazard for apps; WindowServer untouched."
+                    : "Recommended daily driver: DCC, BAR1 VRAM, Shared VRAM, and Hazard Tracking for apps; WindowServer stays untouched.",
                 icon: "gauge.with.dots.needle.50percent",
                 values: [
                     "color-compression": "1",
-                    "local-map-sysmem": "apps",
+                    "local-map-sysmem": localMapValue,
                     "shared-vram": "apps",
-                    "shared-vram-budget": "512",
+                    "shared-vram-budget": isSmallBar ? "256" : "512",
+                    "vram-spill": vramSpillValue,
                     "pretranslate": "apps",
                     "pretranslate-threads": "4",
                     "pipeline-threads": "8",
@@ -54,6 +67,7 @@ public enum DriverPresets {
                     "hazard": "apps",
                     "hazard-dispatch": "1",
                     "image-layout-general": "1",
+                    "nvconv-mma": nvconvMmaValue,
                     "gdq-dq": nil,
                     "queue-depth": nil
                 ]
@@ -63,7 +77,7 @@ public enum DriverPresets {
                 name: "Max Gaming",
                 subtitle: arch.supportsGDQ
                     ? "All Balanced Apps optimizations plus hardware Dependent-QMD compute chaining (GDQ) for \(arch.rawValue)."
-                    : "All Balanced Apps optimizations tuned for lowest frame latency.",
+                    : "All Balanced Apps optimizations tuned for lowest frame latency on \(arch.rawValue).",
                 icon: "flame.fill",
                 values: gamingValues
             ),
@@ -74,9 +88,10 @@ public enum DriverPresets {
                 icon: "bolt.fill",
                 values: [
                     "color-compression": "1",
-                    "local-map-sysmem": "apps",
+                    "local-map-sysmem": localMapValue,
                     "shared-vram": "apps",
-                    "shared-vram-budget": "512",
+                    "shared-vram-budget": isSmallBar ? "256" : "512",
+                    "vram-spill": vramSpillValue,
                     "pretranslate": "apps",
                     "pretranslate-threads": "4",
                     "pipeline-threads": "8",
@@ -85,6 +100,7 @@ public enum DriverPresets {
                     "hazard": "apps",
                     "hazard-dispatch": "1",
                     "image-layout-general": "1",
+                    "nvconv-mma": nvconvMmaValue,
                     "gdq-dq": nil,
                     "queue-depth": "4"
                 ]
@@ -99,6 +115,7 @@ public enum DriverPresets {
                     "local-map-sysmem": nil,
                     "shared-vram": nil,
                     "shared-vram-budget": nil,
+                    "vram-spill": nil,
                     "pretranslate": nil,
                     "pretranslate-threads": nil,
                     "pipeline-threads": nil,
@@ -107,6 +124,7 @@ public enum DriverPresets {
                     "hazard": nil,
                     "hazard-dispatch": nil,
                     "image-layout-general": nil,
+                    "nvconv-mma": nil,
                     "gdq-dq": nil,
                     "queue-depth": nil
                 ]

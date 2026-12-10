@@ -6,15 +6,19 @@ struct PerformanceView: View {
     private var l: L10n { viewModel.l10n }
 
     private var vramSettings: [SettingDescriptor] {
-        filter(["color-compression", "local-map-sysmem", "shared-vram", "shared-vram-budget", "vram-headroom", "vram-spill", "private-pool", "image-pool"])
+        filter(["color-compression", "local-map-sysmem", "nvk-bar-vram", "shared-vram", "shared-vram-budget", "vram-headroom", "surfin-stage-batch", "vram-spill", "private-pool", "image-pool"])
     }
 
     private var engineSettings: [SettingDescriptor] {
-        filter(["gpu-boost", "nvk-zcull", "nvk-depth-compr", "nvk-transfer-queue", "game-priority"])
+        filter(["gpu-boost", "maxpower-mw", "event-wait", "nvk-zcull", "nvk-depth-compr", "nvk-transfer-queue", "game-priority"])
     }
 
     private var dlssRtSettings: [SettingDescriptor] {
-        filter(["dlss", "dlss-preset", "dlss-rr", "dlss-fg", "hwrt", "ws-rt-gate"])
+        filter(["dlss", "dlss-preset", "dlss-rr", "dlss-fg", "hwrt", "nvk-hwrt-query", "nvk-curves", "ws-rt-gate"])
+    }
+
+    private var aiMlSettings: [SettingDescriptor] {
+        filter(["nvconv", "nvconv-tc64", "nvconv-mma", "nvconv-tf32"])
     }
 
     private var pipelineSettings: [SettingDescriptor] {
@@ -49,16 +53,17 @@ struct PerformanceView: View {
 
                 if viewModel.performanceSearchText.isEmpty {
                     liveKernelTogglesCard
+                    liveZinkControlsCard
                 }
 
                 if !vramSettings.isEmpty {
-                    ProGroupCard(title: l.t("VRAM, Nén màu & Bộ nhớ Shared", "VRAM, Compression & Shared Memory"), icon: "memorychip") {
+                    ProGroupCard(title: l.t("VRAM, Nén màu, BAR1 & Bộ nhớ Shared", "VRAM, Compression, BAR1 & Shared Memory"), icon: "memorychip") {
                         settingsList(vramSettings)
                     }
                 }
 
                 if !engineSettings.isEmpty {
-                    ProGroupCard(title: l.t("NVK Engine & Tăng xung GPU", "NVK Engine & GPU Boost"), icon: "flame") {
+                    ProGroupCard(title: l.t("NVK Engine, Công suất Desktop & Xung GPU", "NVK Engine, Desktop Power & GPU Boost"), icon: "flame") {
                         settingsList(engineSettings)
                     }
                 }
@@ -70,6 +75,12 @@ struct PerformanceView: View {
                             Rectangle().fill(NVTheme.hairline).frame(height: 1)
                             settingsList(dlssRtSettings)
                         }
+                    }
+                }
+
+                if !aiMlSettings.isEmpty {
+                    ProGroupCard(title: l.t("Tăng tốc AI / CoreML & Tensor Core (NVConv)", "AI / CoreML & Tensor-Core Acceleration (NVConv)"), icon: "brain.head.profile") {
+                        settingsList(aiMlSettings)
                     }
                 }
 
@@ -86,12 +97,12 @@ struct PerformanceView: View {
                 }
 
                 if !kernelSettings.isEmpty {
-                    ProGroupCard(title: l.t("Kernel NVRM & Nguồn Laptop (Cần khởi động lại)", "NVRM Kernel & Laptop Power (Reboot Required)"), icon: "gearshape.2") {
+                    ProGroupCard(title: l.t("Kernel NVRM, Turing / Small-BAR & Nguồn (Cần khởi động lại)", "NVRM Kernel, Turing / Small-BAR & Power (Reboot Required)"), icon: "gearshape.2") {
                         settingsList(kernelSettings)
                     }
                 }
 
-                if vramSettings.isEmpty && engineSettings.isEmpty && dlssRtSettings.isEmpty && pipelineSettings.isEmpty && latencySettings.isEmpty && kernelSettings.isEmpty {
+                if vramSettings.isEmpty && engineSettings.isEmpty && dlssRtSettings.isEmpty && aiMlSettings.isEmpty && pipelineSettings.isEmpty && latencySettings.isEmpty && kernelSettings.isEmpty {
                     ProCard(padding: 20) {
                         Text(l.t("Không tìm thấy tùy chọn nào khớp \"\(viewModel.performanceSearchText)\".", "No settings match \"\(viewModel.performanceSearchText)\"."))
                             .font(.system(size: 12.5))
@@ -113,8 +124,8 @@ struct PerformanceView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(NVTheme.textTertiary)
                 TextField(
-                    l.t("Tìm nhanh tùy chọn hoặc tên cờ (vd: DLSS, ZCULL, BAR1, GDQ, Boost, RTD3…)",
-                        "Filter settings or flag names (e.g. DLSS, ZCULL, BAR1, GDQ, Boost, RTD3…)"),
+                    l.t("Tìm nhanh tùy chọn hoặc tên cờ (vd: DLSS, Small-BAR, Turing, NVConv, TF32, MaxPower, noflip…)",
+                        "Filter settings or flag names (e.g. DLSS, Small-BAR, Turing, NVConv, TF32, MaxPower, noflip…)"),
                     text: $viewModel.performanceSearchText
                 )
                 .textFieldStyle(.plain)
@@ -242,6 +253,139 @@ struct PerformanceView: View {
                 }
             }
         }
+    }
+
+    private var liveZinkControlsCard: some View {
+        let z = viewModel.liveZink
+        return ProGroupCard(
+            title: l.t("OpenGL / Zink trực tiếp (Chống nháy Turing / Small-BAR · Không cần mật khẩu)", "Live OpenGL / Zink Controls (Turing / Small-BAR Anti-Flicker · No Password)"),
+            icon: "cube.transparent"
+        ) {
+            VStack(spacing: 0) {
+                zinkChoiceRow(
+                    title: l.t("Đẩy khung hình bất đồng bộ (NVKZINK_ASYNC_PRESENT)", "Async Present Thread (NVKZINK_ASYNC_PRESENT)"),
+                    subtitle: l.t("Tắt (0) để sửa nháy OpenGL trên Turing / Small-BAR 256 MB; áp dụng ngay cho app OpenGL mở mới.", "Set Off (0) to fix OpenGL flicker on Turing / Small-BAR 256 MB; applies instantly to new OpenGL launches."),
+                    current: z.asyncPresent,
+                    key: "NVKZINK_ASYNC_PRESENT",
+                    options: [
+                        (nil, l.t("Mặc định (Bật)", "Default (On)")),
+                        ("1", l.t("Bật (1)", "On (1)")),
+                        ("0", l.t("Tắt · Chống nháy (0)", "Off · Anti-Flicker (0)"))
+                    ]
+                )
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                zinkChoiceRow(
+                    title: l.t("Chế độ trình chiếu Mailbox (NULLMOTH_PRESENT_MAILBOX)", "Mailbox Present Mode (NULLMOTH_PRESENT_MAILBOX)"),
+                    subtitle: l.t("Tắt (0) để khóa đồng bộ FIFO nghiêm ngặt khi game/app OpenGL bị xé hình hoặc nhấp nháy.", "Set Off (0) for strict FIFO pacing if an OpenGL app tears or flickers."),
+                    current: z.presentMailbox,
+                    key: "NULLMOTH_PRESENT_MAILBOX",
+                    options: [
+                        (nil, l.t("Mặc định (Bật)", "Default (On)")),
+                        ("1", l.t("Bật (1)", "On (1)")),
+                        ("0", l.t("Tắt · FIFO (0)", "Off · FIFO (0)"))
+                    ]
+                )
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                zinkChoiceRow(
+                    title: l.t("Đa luồng OpenGL Mesa (NVKZINK_GLTHREAD)", "Mesa OpenGL glthread (NVKZINK_GLTHREAD)"),
+                    subtitle: l.t("Bật (1) tách luồng dựng lệnh OpenGL giúp tăng FPS Minecraft & game OpenGL.", "On (1) offloads OpenGL command dispatch to a worker thread for higher Minecraft/GL FPS."),
+                    current: z.glthread,
+                    key: "NVKZINK_GLTHREAD",
+                    options: [
+                        (nil, l.t("Mặc định (Tắt)", "Default (Off)")),
+                        ("1", l.t("Bật (1)", "On (1)")),
+                        ("0", l.t("Tắt (0)", "Off (0)"))
+                    ]
+                )
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                zinkChoiceRow(
+                    title: l.t("Đường xuất hình Zink (NVKZINK_PRESENT)", "Zink Present Path (NVKZINK_PRESENT)"),
+                    subtitle: l.t("auto = tự chọn đường native CAMetalLayer nhanh nhất; cpu = đường dự phòng an toàn tối đa cho Small-BAR.", "auto = native CAMetalLayer VRAM copies; cpu = safest fallback on Small-BAR cards."),
+                    current: z.presentMode,
+                    key: "NVKZINK_PRESENT",
+                    options: [
+                        (nil, l.t("Mặc định (auto)", "Default (auto)")),
+                        ("native", "native"),
+                        ("gpu", "gpu"),
+                        ("cpu", "cpu")
+                    ]
+                )
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                zinkChoiceRow(
+                    title: l.t("Tương thích OBS & Blackwell (NVKZINK_OBS_COMPAT)", "OBS & Blackwell Capture Compat (NVKZINK_OBS_COMPAT)"),
+                    subtitle: l.t("Đồng bộ hoàn tất GPU trước khi xuất khung hình ngoài cho OBS và các dòng RTX 50 Blackwell.", "Waits for GPU completion before external frame publication (OBS & Blackwell compatibility)."),
+                    current: z.obsCompat,
+                    key: "NVKZINK_OBS_COMPAT",
+                    options: [
+                        (nil, l.t("Mặc định (Auto)", "Default (Auto)")),
+                        ("1", l.t("Bật (1)", "On (1)")),
+                        ("0", l.t("Tắt (0)", "Off (0)"))
+                    ]
+                )
+                if z.hasAnyOverride {
+                    Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                    HStack {
+                        Text(l.t("Ghi đè qua launchctl setenv có hiệu lực ngay với mọi app OpenGL mở mới trong phiên hiện tại.",
+                               "Overrides via launchctl setenv apply immediately to newly launched OpenGL apps in this session."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(NVTheme.textTertiary)
+                        Spacer()
+                        Button {
+                            Task { await viewModel.resetLiveZinkDefaults() }
+                        } label: {
+                            Text(l.t("Khôi phục mặc định Zink", "Reset Zink Defaults"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(NVTheme.textPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                }
+            }
+        }
+    }
+
+    private func zinkChoiceRow(
+        title: String,
+        subtitle: String,
+        current: String?,
+        key: String,
+        options: [(String?, String)]
+    ) -> some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(NVTheme.textPrimary)
+                    StatusPill(text: l.t("Áp dụng ngay", "Instant"), tone: current == nil ? .neutral : .positive)
+                }
+                Text(subtitle)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NVTheme.textSecondary)
+            }
+            Spacer(minLength: 16)
+            Picker("", selection: Binding<String>(
+                get: { current ?? "__default__" },
+                set: { next in
+                    let val: String? = (next == "__default__") ? nil : next
+                    Task { await viewModel.setLiveZinkEnv(key: key, value: val) }
+                }
+            )) {
+                ForEach(options, id: \.1) { item in
+                    Text(item.1).tag(item.0 ?? "__default__")
+                }
+            }
+            .labelsHidden()
+            .frame(width: 175)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 11)
     }
 
     private func liveSysctlRow(title: String, subtitle: String, isOn: Bool, sysctlName: String) -> some View {

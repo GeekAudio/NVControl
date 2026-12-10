@@ -213,6 +213,35 @@ public enum ConfigEngine {
         return out.joined(separator: " ")
     }
 
+    public static func bootArgFlagGet(from line: String, key: String) -> String? {
+        for token in line.split(whereSeparator: \.isWhitespace) {
+            if String(token) == key {
+                return "1"
+            }
+        }
+        return nil
+    }
+
+    public static func bootArgFlagSet(in line: String, key: String, enabled: Bool) -> String {
+        var out: [String] = []
+        var seen = false
+        for tokenSub in line.split(whereSeparator: \.isWhitespace) {
+            let token = String(tokenSub)
+            if token == key {
+                if enabled, !seen {
+                    out.append(key)
+                }
+                seen = true
+            } else {
+                out.append(token)
+            }
+        }
+        if enabled, !seen {
+            out.append(key)
+        }
+        return out.joined(separator: " ")
+    }
+
     // MARK: - nvrm610.conf operations
 
     public static func confGetUserBlock(from text: String, key: String) -> String? {
@@ -326,6 +355,8 @@ public enum ConfigEngine {
             switch desc.storage {
             case .bootArg:
                 value = bootArgGet(from: bootArgs, key: desc.key)
+            case .bootArgFlag:
+                value = bootArgFlagGet(from: bootArgs, key: desc.key)
             case .confUserBlock:
                 value = confGetUserBlock(from: confText, key: desc.key)
             case .confTopLevel:
@@ -355,7 +386,10 @@ public enum ConfigEngine {
         for desc in DriverCatalog.all {
             guard desiredValues.keys.contains(desc.id) else { continue }
             let rawDesired = desiredValues[desc.id] ?? nil
-            let normalized = try normalize(desc, rawValue: rawDesired)
+            var normalized = try normalize(desc, rawValue: rawDesired)
+            if desc.storage == .bootArgFlag, normalized == "0" {
+                normalized = nil
+            }
             let oldVal = currentValues[desc.id]
             if normalized == oldVal { continue }
 
@@ -363,6 +397,9 @@ public enum ConfigEngine {
             switch desc.storage {
             case .bootArg:
                 nextBootArgs = bootArgSet(in: nextBootArgs, key: desc.key, value: normalized)
+                bootArgsDirty = true
+            case .bootArgFlag:
+                nextBootArgs = bootArgFlagSet(in: nextBootArgs, key: desc.key, enabled: normalized == "1")
                 bootArgsDirty = true
             case .confUserBlock:
                 if let normalized {

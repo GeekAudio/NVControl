@@ -40,12 +40,15 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 - **Live Display Resolution, HiDPI & Refresh Rate Switcher** (CoreGraphics `CGConfigureDisplayWithDisplayMode` — zero reboot).
 - **Live Hardware ColorSync LUT Sliders** (Gamma, Contrast, Color Warmth + instant Reset — zero reboot, zero admin password).
 - **Live Writable Kernel Sysctl Toggles** (`debug.nvrm_tgp_enable`, `debug.nvrmfb_flip_interval`, `debug.nvaccel_iop_async`, `debug.nvaccel_surface_gpu_on`, and `debug.nvrmfb_vram_prezero` on `v3.4+`).
+- **Live OpenGL / Zink Anti-Flicker Controls** (`NVKZINK_ASYNC_PRESENT`, `NULLMOTH_PRESENT_MAILBOX`, `NVKZINK_GLTHREAD`, `NVKZINK_PRESENT`, `NVKZINK_OBS_COMPAT` via `launchctl setenv` — zero reboot, zero password).
+- **Automatic Small-BAR (256 MB) & GTX 16xx Detection** via `NVRM` IORegistry (`nvrm-bars`), auto-adapting Quick Presets safely across **Turing (GTX 16 / RTX 20 / T-series), Ampere (RTX 30 / RTX A), Ada (RTX 40), and Blackwell (RTX 50 / RTX PRO)**.
 
-### Full Driver Tuning (~49 Verified Options · Upstream `v3.2`–`v3.4+` Ready)
+### Full Driver Tuning (~60 Verified Options · Multi-GPU Community Ready)
 - **Display & Color (`boot-args`):** HDR10, 10-bit 30-bit Scanout, VRR / G-Sync Compatible, Output BPC, Pixel Format, Dynamic Range, interactive Digital Vibrance (`0–200%`), HiDPI, DSR, Rotated Scaling, Surround, eDP Backlight, Startup Hz.
-- **3D, Metal, Vulkan & DLSS/RT (`nvrm610.conf` user block):** DCC Color Compression, BAR1 VRAM placement (`NVK_LOCAL_MAP_SYSMEM`), Shared VRAM + Budget, Hazard Tracking & Dynamic Rendering, Compute Overlap, GENERAL Image Layout, Hardware GDQ (`Ampere` / `Ada` / `Blackwell`), Staged IOSurface Upload Batch (`NVMTL_SURFIN_STAGE_BATCH`, `v3.4+`), NVK Hardware RT Query (`NVK_HWRT_QUERY`, `v3.4+`), Background Shader Pre-Translation, Pipeline Threads, Private/Image Pools, Low-Latency Queue Depth, Shader Cache Cap + **Clear Cache**, GPU Boost Policy (`NVRM_610_BOOST`), VRAM Headroom & Spill, ZCULL, Depth Compression, Async Copy Engine, Game GPU Priority, **DLSS SR / Preset E–K / Ray Reconstruction / Frame Gen**, HWRT, and RT Working-Set Floor (`NVMTL_WS_RT_GATE_MB`).
+- **3D, Metal, Vulkan, Power & DLSS/RT (`nvrm610.conf` user block):** DCC Color Compression, BAR1 VRAM placement (`NVK_LOCAL_MAP_SYSMEM`, `NVK_BAR_VRAM`), Shared VRAM + Budget, Hazard Tracking & Dynamic Rendering, Compute Overlap, GENERAL Image Layout, Hardware GDQ (`Ampere` / `Ada` / `Blackwell`), Staged IOSurface Upload Batch (`NVMTL_SURFIN_STAGE_BATCH`, `v3.4+`), NVK Hardware RT Query (`NVK_HWRT_QUERY`, `v3.4+`), Hardware RT Curves (`NVK_CURVES`), Background Shader Pre-Translation, Pipeline Threads, Private/Image Pools, Low-Latency Queue Depth, Shader Cache Cap + **Clear Cache**, GPU Boost Policy (`NVRM_610_BOOST`), Desktop Power Limit (`NVRM_610_MAXPOWER_MW`), Event-Driven Sync Wait (`NVRM_EVENT_WAIT`), VRAM Headroom & Spill, ZCULL, Depth Compression, Async Copy Engine, Game GPU Priority, **DLSS SR / Preset E–K / Ray Reconstruction / Frame Gen**, HWRT, and RT Working-Set Floor (`NVMTL_WS_RT_GATE_MB`).
+- **AI / CoreML Tensor-Core (`NVConv`, PR #56):** `NVMTL_NVCONV`, `NVMTL_NVCONV_TC64`, `NVMTL_NVCONV_MMA` (toggle off on GTX 16xx for pure `float4` FP32), and opt-in `NVMTL_NVCONV_TF32` (`0–3`).
 - **Per-App Programs & Video:** Visual per-app **FPS Cap** editor (`NVMTL_FPS_LIMIT`) with macOS `.app` picker, Sandboxed NVDEC allowlist, VideoToolbox NVENC + HEVC 4:4:4 10-bit, WebKit NVDEC, and Multi-GPU app routing (`NVMTL_CARD`).
-- **Kernel & Laptop Power (`boot-args`):** `nvrmsyscap` Wired RAM Cap, Notebook Dynamic TGP (`nvrmtgp`), Runtime D3 (`nvrtd3`), ACPI Backlight (`nvrmacpibl`), PCIe ASPM L1 (`nvrmaspm`), and Experimental Multi-GPU (`nvmultigpu`).
+- **Kernel, Turing / Small-BAR & Power (`boot-args`):** Safe Copy-Path Scanout (`-nvrmnoflip`), Turing Firmware Settle Delay (`nvrmsettle`), Disable NVRM Sleep Hooks (`-nvrmnopm`), `nvrmsyscap` Wired RAM Cap, Notebook Dynamic TGP (`nvrmtgp`), Runtime D3 (`nvrtd3`), ACPI Backlight (`nvrmacpibl`), PCIe ASPM L1 (`nvrmaspm`), and Experimental Multi-GPU (`nvmultigpu`).
 
 ### Safety, Profiles & Diagnostics
 - Writes strictly inside `# --- my settings, kept on update ---` in `/Library/GPUBundles/nvmtl/nvrm610.conf` and preserves all unrelated OpenCore `boot-args`.
@@ -53,11 +56,11 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 
 ## Quick Install (Prebuilt Release)
 
-1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.5.0-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
+1. **Drag-and-drop `.dmg` (Recommended):** Download `NVControl-v1.6.0-macos-x86_64.dmg` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
 2. **Terminal one-liner:**
 
 ```bash
-curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.5.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
+curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.6.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
   && rm -rf /Applications/NVControl.app \
   && ditto -xk /tmp/NVControl.zip /Applications/ \
   && rm -f /tmp/NVControl.zip \
@@ -67,7 +70,7 @@ curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-
 ## Build from Source
 
 ```bash
-# Run unit tests (18 XCTest cases)
+# Run unit tests (22 XCTest cases)
 swift test
 
 # Build & sign NVControl.app bundle into dist/NVControl.app
