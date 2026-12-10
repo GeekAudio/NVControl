@@ -487,6 +487,7 @@ struct ProSettingRow: View {
                         switch descriptor.id {
                         case "shared-vram-budget": initial = 512
                         case "vram-headroom": initial = 768
+                        case "ws-rt-gate": initial = 5120
                         case "startup-hz": initial = 144
                         case "queue-depth": initial = 8
                         case "shader-cache-mb": initial = 2048

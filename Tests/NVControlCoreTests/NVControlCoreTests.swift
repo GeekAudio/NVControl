@@ -240,4 +240,24 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertFalse(empty.hasRR)
         XCTAssertFalse(empty.hasFG)
     }
+
+    func testProfileExportImportRoundTripAndValidation() throws {
+        let input: [String: String?] = [
+            "color-compression": "1",
+            "local-map-sysmem": "apps",
+            "dlss-preset": "11",
+            "nvenc-hevc-444": "1",
+            "ws-rt-gate": "5120"
+        ]
+        let data = try ConfigEngine.exportProfileJSON(values: input, gpuName: "RTX 4050")
+        let restored = try ConfigEngine.importProfileJSON(data)
+        XCTAssertEqual(restored["color-compression"] ?? nil, "1")
+        XCTAssertEqual(restored["local-map-sysmem"] ?? nil, "apps")
+        XCTAssertEqual(restored["dlss-preset"] ?? nil, "11")
+        XCTAssertEqual(restored["nvenc-hevc-444"] ?? nil, "1")
+        XCTAssertEqual(restored["ws-rt-gate"] ?? nil, "5120")
+
+        let malicious = #"{"schemaVersion":1,"exportedAt":"now","gpuName":"x","settings":{"fps-limit":"evil;rm -rf /"}}"#.data(using: .utf8)!
+        XCTAssertThrowsError(try ConfigEngine.importProfileJSON(malicious))
+    }
 }

@@ -599,6 +599,17 @@ public enum DriverCatalog {
             defaultDescription: "Off"
         ),
         SettingDescriptor(
+            id: "ws-rt-gate",
+            group: .performance,
+            title: "Ray Tracing Working-Set Floor (NVMTL_WS_RT_GATE_MB)",
+            subtitle: "Minimum VRAM working-set reported to games that hide Ray Tracing menus below a threshold.",
+            storage: .confUserBlock,
+            key: "NVMTL_WS_RT_GATE_MB",
+            kind: .integer(min: 1024, max: 24576, step: 256, unit: "MB"),
+            effect: .relaunchApp,
+            defaultDescription: "Auto"
+        ),
+        SettingDescriptor(
             id: "card",
             group: .performance,
             title: "Multi-GPU App Assignment",
@@ -621,6 +632,17 @@ public enum DriverCatalog {
             kind: .toggle,
             effect: .relaunchApp,
             defaultDescription: "On"
+        ),
+        SettingDescriptor(
+            id: "nvenc-hevc-444",
+            group: .video,
+            title: "NVENC HEVC 4:4:4 & 10-bit 4:4:4",
+            subtitle: "Expose HEVC Main 4:4:4 and 4:4:4 10-bit hardware encode profiles in VideoToolbox.",
+            storage: .confUserBlock,
+            key: "NVMTL_NVENC_HEVC_444",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Off"
         ),
         SettingDescriptor(
             id: "webkit-nvdec",

@@ -458,4 +458,51 @@ public enum ConfigEngine {
         parts.append("*=\(globalCard ?? 0)")
         return parts.joined(separator: ",")
     }
+
+    // MARK: - Shareable JSON Profile Export / Import
+
+    public struct SavedProfile: Codable, Equatable, Sendable {
+        public let schemaVersion: Int
+        public let exportedAt: String
+        public let gpuName: String
+        public let settings: [String: String]
+
+        public init(schemaVersion: Int = 1, exportedAt: String, gpuName: String, settings: [String: String]) {
+            self.schemaVersion = schemaVersion
+            self.exportedAt = exportedAt
+            self.gpuName = gpuName
+            self.settings = settings
+        }
+    }
+
+    public static func exportProfileJSON(values: [String: String?], gpuName: String) throws -> Data {
+        var clean: [String: String] = [:]
+        for desc in DriverCatalog.all {
+            if let raw = values[desc.id] ?? nil,
+               let normalized = try normalize(desc, rawValue: raw) {
+                clean[desc.id] = normalized
+            }
+        }
+        let profile = SavedProfile(
+            exportedAt: ISO8601DateFormatter().string(from: Date()),
+            gpuName: gpuName,
+            settings: clean
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(profile)
+    }
+
+    public static func importProfileJSON(_ data: Data) throws -> [String: String?] {
+        let profile = try JSONDecoder().decode(SavedProfile.self, from: data)
+        var result: [String: String?] = [:]
+        for desc in DriverCatalog.all {
+            if let raw = profile.settings[desc.id] {
+                result[desc.id] = try normalize(desc, rawValue: raw)
+            } else {
+                result[desc.id] = nil
+            }
+        }
+        return result
+    }
 }

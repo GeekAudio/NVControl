@@ -14,7 +14,7 @@ struct PerformanceView: View {
     }
 
     private var dlssRtSettings: [SettingDescriptor] {
-        filter(["dlss", "dlss-preset", "dlss-rr", "dlss-fg", "hwrt"])
+        filter(["dlss", "dlss-preset", "dlss-rr", "dlss-fg", "hwrt", "ws-rt-gate"])
     }
 
     private var pipelineSettings: [SettingDescriptor] {

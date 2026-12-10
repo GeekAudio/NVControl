@@ -1,45 +1,64 @@
 # NVControl
 
-A native macOS Control Panel and Menu Bar telemetry monitor for NVIDIA GPUs running on the open-source `nvidia-macos-driver-nvk` (Nullmoth / HighDelay) stack.
+A native macOS Control Panel, live Menu Bar GPU monitor, and built-in **NVIDIA DLSS 4 + Metal BVH Ray Tracing** benchmark for NVIDIA GPUs running on the open-source [`nvidia-macos-driver-nvk`](https://github.com/HighDelay/nvidia-macos-driver-nvk) (Nullmoth / HighDelay) stack.
 
-Built with pure Swift + SwiftUI + AppKit (no Electron, ~1–2 MB native app bundle, macOS 15.0+).
+Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~1.3 MB native app bundle, `0.0%` idle CPU, macOS 15.0+, full **Vietnamese & English** live UI switcher).
 
-## Features
+## Key Features
 
-- **Overview & Live Telemetry (with Menu Bar Popover):**
-  - Real-time GPU Temperature, Power Draw / TGP Limit, GPU / Memory / NVENC / NVDEC utilization, Graphics / Memory / Video / SM clocks, P-State, Fan RPM, and decoded Throttle Reasons via `nvmtl-smi`.
-  - Zero-overhead native `sysctl` monitoring for NVRM Wired RAM (`debug.nvrm_sys_wired_pages` / cap / refused), NVRMFB VRAM mapped vs. budget, compositor display flip latency, Surface GPU timeouts, Notebook TGP Boost state, and macOS Swap.
-  - 60-sample real-time sparkline charts and curated quick presets (**Balanced Apps**, **Max Gaming**, **Competitive Low Latency**, **Safe / Stock**).
-- **Display & Color Settings:**
-  - Connected display inspector (native pixels, HiDPI scale factor, refresh rate Hz, HDR/EDR headroom).
-  - Manage HDR10 (`nvfbhdr`), 10-bit Color (`nvfb10bit`), Variable Refresh Rate / G-Sync Compatible (`nvfbvrr`), Output BPC, Pixel Format (RGB / YCbCr 4:2:2 / 4:4:4), Dynamic Range (Full / Limited), Digital Vibrance (`0–200%`), HiDPI, DSR, Rotated Scaling, Surround, and eDP Backlight.
-  - Modifies only the targeted display tokens in NVRAM `boot-args` while leaving all other OpenCore boot arguments untouched.
-- **3D, Metal & Vulkan Performance:**
-  - Full control over `NVMTL_COLOR_COMPRESSION`, `NVK_LOCAL_MAP_SYSMEM` (`1` / `apps` / `0`), `NVMTL_SHARED_VRAM` + budget, `NVMTL_HAZARD` (`0` / `apps` / `1`), `NVMTL_HAZARD_DISPATCH`, `NVMTL_IMAGE_LAYOUT_GENERAL`, `NVMTL_GDQ_DQ` (Ampere / Ada / Blackwell), `NVMTL_PRETRANSLATE`, pipeline threads, private/image pools, low-latency queue depth, shader cache cap + **Clear Shader Cache**, and `nvrmsyscap` wired RAM cap.
-  - Writes strictly inside `# --- my settings, kept on update ---` in `/Library/GPUBundles/nvmtl/nvrm610.conf` so driver updates never erase your configuration.
-- **Program Settings:**
-  - Visual per-application **FPS Limit** editor (`NVMTL_FPS_LIMIT`) with macOS `.app` picker (automatically extracts `CFBundleExecutable`).
-  - Sandboxed hardware video decode allowlist (`NVMTL_SANDBOX_NVDEC`), VideoToolbox NVENC / WebKit NVDEC toggles, and Multi-GPU app routing (`NVMTL_CARD`).
-- **System, Backups & Sanitized Diagnostics:**
-  - Lists active `com.nullmoth.*` kexts (version + UUID) and installed driver binaries (size + SHA-256).
-  - Automatic timestamped backup before every write, one-click rollback manager, and one-click sanitized bug report export (strips usernames and local IP addresses).
+### Live Telemetry & Menu Bar Monitor
+- Real-time **GPU Temperature, Power Draw / TGP Limit, GPU / Memory / NVENC / NVDEC %, Graphics / Memory / Video / SM Clocks, P-State, Fan RPM, and decoded Throttle Reasons** via `nvmtl-smi`.
+- Zero-overhead native `sysctl` monitoring for **NVRM Wired RAM** (`debug.nvrm_sys_wired_pages` / peak / cap / refused), **NVRMFB Mapped VRAM**, compositor display flip latency, Surface GPU timeouts, Notebook TGP Boost state, and macOS Swap.
+- Adaptive background polling (`0.0%` idle CPU; pauses completely when hidden in *Icon Only* mode), 4 Menu Bar readout modes, and **Launch at Login** (`SMAppService`).
 
-## Supported GPUs
+### Built-in **Port Atrium RTX** Live Benchmark (DLSS 4 & Metal BVH Ray Tracing)
+- One-click **Test DLSS 4** and **Test Ray Tracing** buttons right inside NVControl (runs in an isolated `--demo-only` child process so closing the demo window returns 100% of NGX DLSS + BVH + VRAM + threads back to macOS immediately).
+- **5,118 real BVH triangles** across 8 animated Metal Acceleration Structure (`BLAS` + 3-slot `TLAS`) instances: Nero Marquina wet veined marble floor, 6 fluted architectural columns, luminous skylight & sanctuary portal, 2,304-tri liquid-chrome Twisted Trefoil Torus Knot, dual brushed-gold/titanium astrolabe rings, and **2 real Snell-refractive optical crystal glass orbs**.
+- Live **Split-Screen (`DLSS 4 | Raw 270p`)**, **RT + DLSS 4**, **Native 1440×810 RT**, and **Raw 270p** modes, toggleable multi-bounce reflections/refraction, interactive orbit camera, frame-time sparkline HUD, and a deterministic **15-second Benchmark** with Score Card (Score, Avg FPS, 1% Low, Peak MRays/s).
 
-Works across Turing (RTX 20 / GTX 16), Ampere (RTX 30), Ada Lovelace (RTX 40), Hopper, and Blackwell (RTX 50) GPUs, including Small-BAR and Multi-GPU setups.
+### Instant No-Reboot Controls
+- **Live Display Resolution, HiDPI & Refresh Rate Switcher** (CoreGraphics `CGConfigureDisplayWithDisplayMode` — zero reboot).
+- **Live Hardware ColorSync LUT Sliders** (Gamma, Contrast, Color Warmth + instant Reset — zero reboot, zero admin password).
+- **Live Writable Kernel Sysctl Toggles** (`debug.nvrm_tgp_enable`, `debug.nvrmfb_flip_interval`, `debug.nvaccel_iop_async`, `debug.nvaccel_surface_gpu_on`).
 
-## Build & Run
+### Full Driver Tuning (~47 Verified Options)
+- **Display & Color (`boot-args`):** HDR10, 10-bit 30-bit Scanout, VRR / G-Sync Compatible, Output BPC, Pixel Format, Dynamic Range, interactive Digital Vibrance (`0–200%`), HiDPI, DSR, Rotated Scaling, Surround, eDP Backlight, Startup Hz.
+- **3D, Metal, Vulkan & DLSS/RT (`nvrm610.conf` user block):** DCC Color Compression, BAR1 VRAM placement (`NVK_LOCAL_MAP_SYSMEM`), Shared VRAM + Budget, Hazard Tracking & Dynamic Rendering, Compute Overlap, GENERAL Image Layout, Hardware GDQ (`Ampere` / `Ada` / `Blackwell`), Background Shader Pre-Translation, Pipeline Threads, Private/Image Pools, Low-Latency Queue Depth, Shader Cache Cap + **Clear Cache**, GPU Boost Policy (`NVRM_610_BOOST`), VRAM Headroom & Spill, ZCULL, Depth Compression, Async Copy Engine, Game GPU Priority, **DLSS SR / Preset E–K / Ray Reconstruction / Frame Gen**, HWRT, and RT Working-Set Floor (`NVMTL_WS_RT_GATE_MB`).
+- **Per-App Programs & Video:** Visual per-app **FPS Cap** editor (`NVMTL_FPS_LIMIT`) with macOS `.app` picker, Sandboxed NVDEC allowlist, VideoToolbox NVENC + HEVC 4:4:4 10-bit, WebKit NVDEC, and Multi-GPU app routing (`NVMTL_CARD`).
+- **Kernel & Laptop Power (`boot-args`):** `nvrmsyscap` Wired RAM Cap, Notebook Dynamic TGP (`nvrmtgp`), Runtime D3 (`nvrtd3`), ACPI Backlight (`nvrmacpibl`), PCIe ASPM L1 (`nvrmaspm`), and Experimental Multi-GPU (`nvmultigpu`).
+
+### Safety, Profiles & Diagnostics
+- Writes strictly inside `# --- my settings, kept on update ---` in `/Library/GPUBundles/nvmtl/nvrm610.conf` and preserves all unrelated OpenCore `boot-args`.
+- Automatic timestamped backup before every write, **Rollback** manager, **Export / Import `.json` Tuning Profiles** (full schema validation), one-click **Sanitized Bug Report** export (strips usernames and private IPs), and one-click **Install to `/Applications`**.
+
+## Quick Install (Prebuilt Release)
+
+Download the latest signed `.zip` from [GitHub Releases](https://github.com/xnpty/NVControl/releases/latest) or run in Terminal:
 
 ```bash
-# Run unit tests
+curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.2.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
+  && rm -rf /Applications/NVControl.app \
+  && ditto -xk /tmp/NVControl.zip /Applications/ \
+  && rm -f /tmp/NVControl.zip \
+  && open /Applications/NVControl.app
+```
+
+## Build from Source
+
+```bash
+# Run unit tests (14 XCTest cases)
 swift test
 
-# Build release NVControl.app bundle into dist/NVControl.app
+# Build & sign NVControl.app bundle into dist/NVControl.app
 bash scripts/build_app.sh
 
 # Launch
 open dist/NVControl.app
 ```
+
+## Supported GPUs
+
+Turing (RTX 20 / GTX 16), Ampere (RTX 30), Ada Lovelace (RTX 40), Hopper, and Blackwell (RTX 50) — including Small-BAR, Laptop TGP, and Multi-GPU setups.
 
 ## License
 

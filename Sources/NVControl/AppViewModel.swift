@@ -579,6 +579,50 @@ final class AppViewModel {
         }
     }
 
+    func exportProfile() {
+        do {
+            let data = try ConfigEngine.exportProfileJSON(values: draftValues, gpuName: gpuInfo.name)
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            panel.nameFieldStringValue = "nvcontrol-profile.json"
+            panel.title = l10n.t("Xuất hồ sơ cấu hình NVControl", "Export NVControl Profile")
+            if panel.runModal() == .OK, let url = panel.url {
+                try data.write(to: url, options: .atomic)
+                showToast(
+                    l10n.t("Đã xuất hồ sơ cấu hình ra \(url.lastPathComponent).", "Exported profile to \(url.lastPathComponent)."),
+                    isError: false
+                )
+            }
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func importProfile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.title = l10n.t("Nhập hồ sơ cấu hình NVControl (.json)", "Import NVControl Profile (.json)")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let data = try Data(contentsOf: url)
+            let imported = try ConfigEngine.importProfileJSON(data)
+            draftValues = imported
+            rebuildPlanCache()
+            showToast(
+                l10n.t("Đã nạp hồ sơ từ \(url.lastPathComponent). Kiểm tra thanh dưới và bấm Áp dụng để lưu.",
+                       "Staged profile from \(url.lastPathComponent). Review and click Apply to save."),
+                isError: false
+            )
+        } catch {
+            showToast(
+                l10n.t("Hồ sơ không hợp lệ: \(error.localizedDescription)", "Invalid profile: \(error.localizedDescription)"),
+                isError: true
+            )
+        }
+    }
+
     func exportDiagnostics() {
         let report = SystemAccess.buildSanitizedDiagnosticsReport(
             gpu: gpuInfo,

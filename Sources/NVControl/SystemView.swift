@@ -13,6 +13,7 @@ struct SystemView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 appPreferencesSection
+                profileTransferCard
                 diagnosticsCard
                 kextsSection
                 binariesSection
@@ -160,6 +161,54 @@ struct SystemView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
+            }
+        }
+    }
+
+    private var profileTransferCard: some View {
+        ProCard(padding: 16) {
+            HStack(spacing: 14) {
+                Image(systemName: "arrow.up.arrow.down.circle")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(NVTheme.textPrimary)
+                    .frame(width: 38, height: 38)
+                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(l.t("Xuất & Nhập hồ sơ cấu hình (.json)", "Export & Import Tuning Profiles (.json)"))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(NVTheme.textPrimary)
+                    Text(l.t("Chia sẻ bộ tinh chỉnh của bạn hoặc sao lưu trước khi cài lại macOS (mọi giá trị được kiểm tra an toàn trước khi áp dụng).", "Share your tuning setup or back it up before reinstalling macOS (every key is validated before staging)."))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textSecondary)
+                }
+                Spacer()
+                HStack(spacing: 8) {
+                    Button {
+                        viewModel.importProfile()
+                    } label: {
+                        Text(l.t("Nhập hồ sơ…", "Import…"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        viewModel.exportProfile()
+                    } label: {
+                        Text(l.t("Xuất hồ sơ…", "Export…"))
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
     }
