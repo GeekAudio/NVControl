@@ -39,8 +39,8 @@ Built with pure **Swift 6 + SwiftUI + AppKit + Metal + MetalFX** (no Electron, ~
 ### Instant No-Reboot Controls
 - **Live Display Resolution, HiDPI & Refresh Rate Switcher** (CoreGraphics `CGConfigureDisplayWithDisplayMode` — zero reboot).
 - **Live Hardware ColorSync LUT Sliders** (Gamma, Contrast, Color Warmth + instant Reset — zero reboot, zero admin password).
-- **Live Writable Kernel Sysctl Toggles** (`debug.nvrm_tgp_enable`, `debug.nvrmfb_flip_interval`, `debug.nvaccel_iop_async`, `debug.nvaccel_surface_gpu_on`, and `debug.nvrmfb_vram_prezero` on `v3.4+`).
-- **Live OpenGL / Zink Anti-Flicker Controls** (`NVKZINK_ASYNC_PRESENT`, `NULLMOTH_PRESENT_MAILBOX`, `NVKZINK_GLTHREAD`, `NVKZINK_PRESENT`, `NVKZINK_OBS_COMPAT` via `launchctl setenv` — zero reboot, zero password).
+- **Live Writable Kernel Sysctl Toggles** (`debug.nvrm_tgp_enable`, `debug.nvaccel_iop_flip` instant copy-path fallback, `debug.nvrmfb_flip_interval`, `debug.nvaccel_iop_async`, `debug.nvaccel_surface_gpu_on`, and `debug.nvrmfb_vram_prezero` on `v3.4+`).
+- **Live OpenGL / Zink Anti-Flicker Controls + 1-Click Turing Fix** (`NVKZINK_SKIP_FLUSH_EVERY=1`, `NVKZINK_ASYNC_PRESENT`, `NULLMOTH_PRESENT_MAILBOX`, `NVKZINK_GLTHREAD`, `NVKZINK_NO_ERROR`, `NVKZINK_PRESENT`, `NVKZINK_OBS_COMPAT` via `launchctl setenv` — zero reboot, zero password).
 - **Automatic Small-BAR (256 MB) & GTX 16xx Detection** via `NVRM` IORegistry (`nvrm-bars`), auto-adapting Quick Presets safely across **Turing (GTX 16 / RTX 20 / T-series), Ampere (RTX 30 / RTX A), Ada (RTX 40), and Blackwell (RTX 50 / RTX PRO)**.
 
 ### Full Driver Tuning (~60 Verified Options · Multi-GPU Community Ready)

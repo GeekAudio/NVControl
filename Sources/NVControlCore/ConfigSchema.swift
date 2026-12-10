@@ -457,6 +457,28 @@ public enum DriverCatalog {
             defaultDescription: "Off"
         ),
         SettingDescriptor(
+            id: "angle-metal",
+            group: .performance,
+            title: "Chromium / Electron ANGLE Metal Backend (NVMTL_ANGLE_METAL)",
+            subtitle: "Allow Chrome, Edge, Discord, and Electron apps to use GPU-accelerated ANGLE over Metal; turn Off to isolate browser glitches.",
+            storage: .confUserBlock,
+            key: "NVMTL_ANGLE_METAL",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On"
+        ),
+        SettingDescriptor(
+            id: "metal4",
+            group: .performance,
+            title: "macOS 26 Metal 4 API Layer (NVMTL_METAL4)",
+            subtitle: "Expose Metal 4 family & command queue support on macOS 26 Tahoe; turn Off if a specific app fails on Metal 4.",
+            storage: .confUserBlock,
+            key: "NVMTL_METAL4",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On"
+        ),
+        SettingDescriptor(
             id: "gpu-boost",
             group: .performance,
             title: "GPU Clock Boost Policy (NVRM_610_BOOST)",

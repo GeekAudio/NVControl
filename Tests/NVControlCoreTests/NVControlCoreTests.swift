@@ -457,9 +457,15 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["nvk-bar-vram"]!, rawValue: "0"), "0")
         XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["nvconv-tf32"]!, rawValue: "3"), "3")
         XCTAssertThrowsError(try ConfigEngine.normalize(DriverCatalog.byId["nvconv-tf32"]!, rawValue: "9"))
+        XCTAssertTrue(SystemAccess.allowedLiveSysctls.contains("debug.nvaccel_iop_flip"))
+        XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["angle-metal"]!, rawValue: "0"), "0")
+        XCTAssertEqual(try ConfigEngine.normalize(DriverCatalog.byId["metal4"]!, rawValue: "0"), "0")
         XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NVKZINK_ASYNC_PRESENT"))
         XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NULLMOTH_PRESENT_MAILBOX"))
+        XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NVKZINK_SKIP_FLUSH_EVERY"))
+        XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NVKZINK_NO_ERROR"))
         XCTAssertTrue(SystemAccess.allowedZinkEnvKeys.contains("NVKZINK_OBS_COMPAT"))
         XCTAssertFalse(SystemAccess.allowedZinkEnvKeys.contains("DYLD_INSERT_LIBRARIES"))
+        XCTAssertTrue(LiveZinkControls(skipFlushEvery: "1").hasAnyOverride)
     }
 }

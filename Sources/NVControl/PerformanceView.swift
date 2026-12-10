@@ -26,7 +26,7 @@ struct PerformanceView: View {
     }
 
     private var latencySettings: [SettingDescriptor] {
-        filter(["queue-depth", "shader-cache-mb", "app-profiles", "gpu-accounting"])
+        filter(["queue-depth", "shader-cache-mb", "app-profiles", "angle-metal", "metal4", "gpu-accounting"])
     }
 
     private var kernelSettings: [SettingDescriptor] {
@@ -192,7 +192,7 @@ struct PerformanceView: View {
 
     private var liveKernelTogglesCard: some View {
         let lc = viewModel.liveControls
-        let hasAny = lc.tgpEnable != nil || lc.flipInterval != nil || lc.iopAsync != nil || lc.surfaceGpuOn != nil || lc.vramPrezero != nil
+        let hasAny = lc.tgpEnable != nil || lc.flipInterval != nil || lc.iopFlip != nil || lc.iopAsync != nil || lc.surfaceGpuOn != nil || lc.vramPrezero != nil
         return Group {
             if hasAny {
                 ProGroupCard(title: l.t("Điều khiển Kernel trực tiếp (Áp dụng ngay · Không reboot)", "Live Kernel Controls (Instant · No Reboot)"), icon: "bolt.horizontal") {
@@ -203,6 +203,15 @@ struct PerformanceView: View {
                                 subtitle: l.t("Bật = tăng trần công suất tối đa khi cắm sạc; Tắt = hạ về công suất nền VBIOS mát máy ngay lập tức.", "On = full AC TGP boost; Off = immediate cool VBIOS base power limit."),
                                 isOn: tgp != 0,
                                 sysctlName: "debug.nvrm_tgp_enable"
+                            )
+                            Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                        }
+                        if let iopFlip = lc.iopFlip {
+                            liveSysctlRow(
+                                title: l.t("Zero-Copy Scanout Flip (debug.nvaccel_iop_flip)", "Zero-Copy Scanout Flip (debug.nvaccel_iop_flip)"),
+                                subtitle: l.t("Bật (1) = xuất hình trực tiếp từ VRAM siêu mượt; Tắt (0) = chuyển ngay sang copy-path để thử trị nháy Turing / Small-BAR không cần reboot.", "On (1) = fast direct VRAM scanout; Off (0) = instant copy-path fallback to test Turing / Small-BAR flicker without rebooting."),
+                                isOn: iopFlip != 0,
+                                sysctlName: "debug.nvaccel_iop_flip"
                             )
                             Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
                         }
@@ -262,6 +271,66 @@ struct PerformanceView: View {
             icon: "cube.transparent"
         ) {
             VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(l.t("Bấm nhanh:", "Quick Actions:"))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(NVTheme.textSecondary)
+
+                    Button {
+                        Task { await viewModel.applyZinkTuringAntiFlicker() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "shield.lefthalf.filled")
+                                .font(.system(size: 11))
+                            Text(l.t("Sửa nháy Turing (1-click)", "Turing Anti-Flicker (1-click)"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(NVTheme.accent)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(NVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.35), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Task { await viewModel.applyZinkBoostFPS() }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "hare")
+                                .font(.system(size: 11))
+                            Text(l.t("Tối ưu FPS OpenGL", "Boost OpenGL FPS"))
+                                .font(.system(size: 11.5, weight: .medium))
+                        }
+                        .foregroundStyle(NVTheme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    if z.hasAnyOverride {
+                        Button {
+                            Task { await viewModel.resetLiveZinkDefaults() }
+                        } label: {
+                            Text(l.t("Về mặc định", "Reset"))
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(NVTheme.textSecondary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+
                 zinkChoiceRow(
                     title: l.t("Đẩy khung hình bất đồng bộ (NVKZINK_ASYNC_PRESENT)", "Async Present Thread (NVKZINK_ASYNC_PRESENT)"),
                     subtitle: l.t("Tắt (0) để sửa nháy OpenGL trên Turing / Small-BAR 256 MB; áp dụng ngay cho app OpenGL mở mới.", "Set Off (0) to fix OpenGL flicker on Turing / Small-BAR 256 MB; applies instantly to new OpenGL launches."),
@@ -287,10 +356,36 @@ struct PerformanceView: View {
                 )
                 Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
                 zinkChoiceRow(
+                    title: l.t("Chu kỳ Flush khung bỏ qua (NVKZINK_SKIP_FLUSH_EVERY)", "Skipped-Frame Flush Interval (NVKZINK_SKIP_FLUSH_EVERY)"),
+                    subtitle: l.t("Mặc định 16; đặt 1 để flush mỗi khung giúp giảm nháy/khựng OpenGL trên Turing / Small-BAR khi tắt VSync (0 = chỉ submit khi present).", "Default 16; set 1 to flush every skipped frame (fixes Turing / Small-BAR VSync-off flicker; 0 = only on present)."),
+                    current: z.skipFlushEvery,
+                    key: "NVKZINK_SKIP_FLUSH_EVERY",
+                    options: [
+                        (nil, l.t("Mặc định (16)", "Default (16)")),
+                        ("1", l.t("1 · Turing chống nháy", "1 · Turing Anti-Flicker")),
+                        ("4", "4"),
+                        ("8", "8"),
+                        ("0", l.t("0 · Chỉ khi present", "0 · On Present Only"))
+                    ]
+                )
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                zinkChoiceRow(
                     title: l.t("Đa luồng OpenGL Mesa (NVKZINK_GLTHREAD)", "Mesa OpenGL glthread (NVKZINK_GLTHREAD)"),
                     subtitle: l.t("Bật (1) tách luồng dựng lệnh OpenGL giúp tăng FPS Minecraft & game OpenGL.", "On (1) offloads OpenGL command dispatch to a worker thread for higher Minecraft/GL FPS."),
                     current: z.glthread,
                     key: "NVKZINK_GLTHREAD",
+                    options: [
+                        (nil, l.t("Mặc định (Tắt)", "Default (Off)")),
+                        ("1", l.t("Bật (1)", "On (1)")),
+                        ("0", l.t("Tắt (0)", "Off (0)"))
+                    ]
+                )
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+                zinkChoiceRow(
+                    title: l.t("Bỏ kiểm tra lỗi GL thừa (NVKZINK_NO_ERROR)", "Mesa GL No-Error Context (NVKZINK_NO_ERROR)"),
+                    subtitle: l.t("Bật (1) tạo ngữ cảnh OpenGL no-error giảm overhead CPU cho game (Minecraft / emulators).", "On (1) creates Mesa no-error OpenGL contexts to cut CPU validation overhead in games."),
+                    current: z.noError,
+                    key: "NVKZINK_NO_ERROR",
                     options: [
                         (nil, l.t("Mặc định (Tắt)", "Default (Off)")),
                         ("1", l.t("Bật (1)", "On (1)")),

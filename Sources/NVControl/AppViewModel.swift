@@ -547,6 +547,43 @@ final class AppViewModel {
         }
     }
 
+    func applyZinkTuringAntiFlicker() async {
+        do {
+            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_SKIP_FLUSH_EVERY", value: "1")
+            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_ASYNC_PRESENT", value: "0")
+            try await SystemAccess.setLiveZinkEnv(key: "NULLMOTH_PRESENT_MAILBOX", value: "0")
+            liveZink = await SystemAccess.readLiveZinkControls()
+            showToast(
+                l10n.t("Đã bật bộ chống nháy OpenGL cho Turing / Small-BAR (SKIP_FLUSH=1, ASYNC=0, MAILBOX=0). Mở lại game/app OpenGL để áp dụng.",
+                       "Enabled Turing / Small-BAR OpenGL anti-flicker (SKIP_FLUSH=1, ASYNC=0, MAILBOX=0). Relaunch OpenGL apps to apply."),
+                isError: false
+            )
+        } catch {
+            liveZink = await SystemAccess.readLiveZinkControls()
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func applyZinkBoostFPS() async {
+        do {
+            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_SKIP_FLUSH_EVERY", value: nil)
+            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_ASYNC_PRESENT", value: nil)
+            try await SystemAccess.setLiveZinkEnv(key: "NULLMOTH_PRESENT_MAILBOX", value: nil)
+            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_GLTHREAD", value: "1")
+            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_NO_ERROR", value: "1")
+            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_PRESENT", value: "native")
+            liveZink = await SystemAccess.readLiveZinkControls()
+            showToast(
+                l10n.t("Đã bật tối ưu FPS OpenGL (glthread=1, no_error=1, present=native). Mở lại Minecraft/app OpenGL để áp dụng.",
+                       "Enabled OpenGL FPS boost (glthread=1, no_error=1, present=native). Relaunch Minecraft/OpenGL apps to apply."),
+                isError: false
+            )
+        } catch {
+            liveZink = await SystemAccess.readLiveZinkControls()
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
     func reloadConfigAndSystem() async {
         // Offload all disk reads, 50MB+ binary SHA-256 hashing, and cache tree traversal off @MainActor
         async let confTask: String = Task.detached(priority: .utility) { SystemAccess.readConfText() }.value

@@ -17,6 +17,7 @@ public struct DriverBinaryInfo: Identifiable, Equatable, Sendable {
 public struct LiveKernelControls: Equatable, Sendable {
     public var tgpEnable: Int32?
     public var flipInterval: Int32?
+    public var iopFlip: Int32?
     public var iopAsync: Int32?
     public var surfaceGpuOn: Int32?
     public var vramPrezero: Int32?
@@ -24,12 +25,14 @@ public struct LiveKernelControls: Equatable, Sendable {
     public init(
         tgpEnable: Int32? = nil,
         flipInterval: Int32? = nil,
+        iopFlip: Int32? = nil,
         iopAsync: Int32? = nil,
         surfaceGpuOn: Int32? = nil,
         vramPrezero: Int32? = nil
     ) {
         self.tgpEnable = tgpEnable
         self.flipInterval = flipInterval
+        self.iopFlip = iopFlip
         self.iopAsync = iopAsync
         self.surfaceGpuOn = surfaceGpuOn
         self.vramPrezero = vramPrezero
@@ -39,26 +42,32 @@ public struct LiveKernelControls: Equatable, Sendable {
 public struct LiveZinkControls: Equatable, Sendable {
     public var asyncPresent: String?
     public var presentMailbox: String?
+    public var skipFlushEvery: String?
     public var glthread: String?
+    public var noError: String?
     public var presentMode: String?
     public var obsCompat: String?
 
     public init(
         asyncPresent: String? = nil,
         presentMailbox: String? = nil,
+        skipFlushEvery: String? = nil,
         glthread: String? = nil,
+        noError: String? = nil,
         presentMode: String? = nil,
         obsCompat: String? = nil
     ) {
         self.asyncPresent = asyncPresent
         self.presentMailbox = presentMailbox
+        self.skipFlushEvery = skipFlushEvery
         self.glthread = glthread
+        self.noError = noError
         self.presentMode = presentMode
         self.obsCompat = obsCompat
     }
 
     public var hasAnyOverride: Bool {
-        asyncPresent != nil || presentMailbox != nil || glthread != nil || presentMode != nil || obsCompat != nil
+        asyncPresent != nil || presentMailbox != nil || skipFlushEvery != nil || glthread != nil || noError != nil || presentMode != nil || obsCompat != nil
     }
 }
 
@@ -149,6 +158,7 @@ public enum SystemAccess {
     public static let allowedLiveSysctls: Set<String> = [
         "debug.nvrm_tgp_enable",
         "debug.nvrmfb_flip_interval",
+        "debug.nvaccel_iop_flip",
         "debug.nvaccel_iop_async",
         "debug.nvaccel_surface_gpu_on",
         "debug.nvrmfb_vram_prezero"
@@ -157,7 +167,9 @@ public enum SystemAccess {
     public static let allowedZinkEnvKeys: Set<String> = [
         "NVKZINK_ASYNC_PRESENT",
         "NULLMOTH_PRESENT_MAILBOX",
+        "NVKZINK_SKIP_FLUSH_EVERY",
         "NVKZINK_GLTHREAD",
+        "NVKZINK_NO_ERROR",
         "NVKZINK_PRESENT",
         "NVKZINK_OBS_COMPAT"
     ]
@@ -171,13 +183,17 @@ public enum SystemAccess {
         }
         async let asyncP = readOne("NVKZINK_ASYNC_PRESENT")
         async let mailbox = readOne("NULLMOTH_PRESENT_MAILBOX")
+        async let skipFlush = readOne("NVKZINK_SKIP_FLUSH_EVERY")
         async let glt = readOne("NVKZINK_GLTHREAD")
+        async let noErr = readOne("NVKZINK_NO_ERROR")
         async let pres = readOne("NVKZINK_PRESENT")
         async let obs = readOne("NVKZINK_OBS_COMPAT")
         return await LiveZinkControls(
             asyncPresent: asyncP,
             presentMailbox: mailbox,
+            skipFlushEvery: skipFlush,
             glthread: glt,
+            noError: noErr,
             presentMode: pres,
             obsCompat: obs
         )
@@ -188,9 +204,15 @@ public enum SystemAccess {
             throw SystemCommandError.executionFailed("Refused invalid Zink environment key: \(key)")
         }
         if let value, !value.isEmpty {
-            let allowedValues: Set<String> = key == "NVKZINK_PRESENT"
-                ? ["auto", "native", "gpu", "cpu"]
-                : ["0", "1"]
+            let allowedValues: Set<String>
+            switch key {
+            case "NVKZINK_PRESENT":
+                allowedValues = ["auto", "native", "gpu", "cpu"]
+            case "NVKZINK_SKIP_FLUSH_EVERY":
+                allowedValues = ["0", "1", "2", "4", "8", "16"]
+            default:
+                allowedValues = ["0", "1"]
+            }
             guard allowedValues.contains(value) else {
                 throw SystemCommandError.executionFailed("Refused invalid value '\(value)' for \(key)")
             }
@@ -251,6 +273,7 @@ public enum SystemAccess {
         LiveKernelControls(
             tgpEnable: readSysctlInt32("debug.nvrm_tgp_enable"),
             flipInterval: readSysctlInt32("debug.nvrmfb_flip_interval"),
+            iopFlip: readSysctlInt32("debug.nvaccel_iop_flip"),
             iopAsync: readSysctlInt32("debug.nvaccel_iop_async"),
             surfaceGpuOn: readSysctlInt32("debug.nvaccel_surface_gpu_on"),
             vramPrezero: readSysctlInt32("debug.nvrmfb_vram_prezero")
