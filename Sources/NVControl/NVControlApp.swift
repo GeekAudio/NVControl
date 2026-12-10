@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     let viewModel = AppViewModel()
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
@@ -30,6 +30,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    // MARK: - Adaptive Polling Lifecycle Hooks
+
+    func windowWillClose(_ notification: Notification) {
+        viewModel.isMainWindowVisible = false
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        viewModel.isMainWindowVisible = false
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        viewModel.isMainWindowVisible = true
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        viewModel.isMainWindowVisible = true
+    }
+
+    func popoverWillShow(_ notification: Notification) {
+        viewModel.isPopoverVisible = true
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        viewModel.isPopoverVisible = false
+    }
+
     private func setupMenuBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
@@ -46,8 +72,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let pop = NSPopover()
         pop.behavior = .transient
+        pop.delegate = self
         pop.appearance = NSAppearance(named: .darkAqua)
-        pop.contentSize = NSSize(width: 340, height: 420)
+        pop.contentSize = NSSize(width: 336, height: 420)
         pop.contentViewController = NSHostingController(
             rootView: MenuBarPopoverView(
                 viewModel: viewModel,
@@ -81,6 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openMainWindow() {
         if let window = mainWindow {
             window.makeKeyAndOrderFront(nil)
+            viewModel.isMainWindowVisible = true
             NSApp.activate(ignoringOtherApps: true)
             return
         }
@@ -100,10 +128,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.backgroundColor = NSColor(red: 0.067, green: 0.075, blue: 0.086, alpha: 1.0)
         window.appearance = NSAppearance(named: .darkAqua)
         window.minSize = NSSize(width: 900, height: 600)
+        window.delegate = self
         window.center()
         window.contentViewController = hosting
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
+        viewModel.isMainWindowVisible = true
         NSApp.activate(ignoringOtherApps: true)
         mainWindow = window
     }

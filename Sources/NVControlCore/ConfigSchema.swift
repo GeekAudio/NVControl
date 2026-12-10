@@ -226,6 +226,17 @@ public enum DriverCatalog {
             effect: .reboot,
             defaultDescription: "On"
         ),
+        SettingDescriptor(
+            id: "startup-hz",
+            group: .display,
+            title: "Preferred Startup Refresh Rate",
+            subtitle: "Target refresh rate for WindowServer's initial display modeset (24–360 Hz).",
+            storage: .bootArg,
+            key: "nvfbhz",
+            kind: .integer(min: 24, max: 360, step: 1, unit: "Hz"),
+            effect: .reboot,
+            defaultDescription: "EDID Preferred"
+        ),
 
         // MARK: 3D & Performance (nvrm610.conf user block)
         SettingDescriptor(
@@ -445,6 +456,149 @@ public enum DriverCatalog {
             defaultDescription: "Off"
         ),
         SettingDescriptor(
+            id: "gpu-boost",
+            group: .performance,
+            title: "GPU Clock Boost Policy (NVRM_610_BOOST)",
+            subtitle: "Control when NVK boosts GPU clocks: Apps avoids keeping WindowServer at high clocks.",
+            storage: .confUserBlock,
+            key: "NVRM_610_BOOST",
+            kind: .choice([
+                EnumOption(value: "0", label: "Off (Idle Policy)"),
+                EnumOption(value: "apps", label: "Apps Only (Recommended)"),
+                EnumOption(value: "1", label: "Burst (All Processes)"),
+                EnumOption(value: "hold", label: "Hold Max Clocks")
+            ]),
+            effect: .relogin,
+            defaultDescription: "Burst"
+        ),
+        SettingDescriptor(
+            id: "vram-headroom",
+            group: .performance,
+            title: "WindowServer VRAM Headroom",
+            subtitle: "VRAM kept reserved for macOS WindowServer & display scanout under heavy GPU load.",
+            storage: .confTopLevel,
+            key: "NVMTL_VRAM_HEADROOM_MB",
+            kind: .integer(min: 128, max: 4096, step: 128, unit: "MB"),
+            effect: .relogin,
+            defaultDescription: "768 MB"
+        ),
+        SettingDescriptor(
+            id: "vram-spill",
+            group: .performance,
+            title: "VRAM System-RAM Spill (NVK_VRAM_SPILL)",
+            subtitle: "Allow overflowing VRAM allocations to system RAM instead of failing OOM on 6–8 GB cards.",
+            storage: .confUserBlock,
+            key: "NVK_VRAM_SPILL",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Off"
+        ),
+        SettingDescriptor(
+            id: "nvk-zcull",
+            group: .performance,
+            title: "Hardware ZCULL Early-Z",
+            subtitle: "Use GPU ZCULL early depth rejection reported by NVRM.",
+            storage: .confUserBlock,
+            key: "NVK_NVRM_ZCULL",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On"
+        ),
+        SettingDescriptor(
+            id: "nvk-depth-compr",
+            group: .performance,
+            title: "Compressed Depth/Stencil PTE Kinds",
+            subtitle: "Enable lossless depth/stencil VRAM compression in NVK (D32F, D24S8, D16, S8).",
+            storage: .confUserBlock,
+            key: "NVK_NVRM_DEPTH_COMPR",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On"
+        ),
+        SettingDescriptor(
+            id: "nvk-transfer-queue",
+            group: .performance,
+            title: "Async Copy Engine Transfer Queue",
+            subtitle: "Expose dedicated async DMA Copy Engine queue for overlapped Vulkan uploads.",
+            storage: .confUserBlock,
+            key: "NVK_NVRM_TRANSFER_QUEUE",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "On"
+        ),
+        SettingDescriptor(
+            id: "game-priority",
+            group: .performance,
+            title: "Foreground Game GPU Priority",
+            subtitle: "Elevate GPU channel scheduling priority for game processes.",
+            storage: .confUserBlock,
+            key: "NVMTL_GAME_GPU_PRIORITY",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Off"
+        ),
+        SettingDescriptor(
+            id: "dlss",
+            group: .performance,
+            title: "NVIDIA DLSS Super Resolution (MetalFX Bridge)",
+            subtitle: "Route MetalFX temporal upscaling to NVIDIA DLSS when NGX libraries are installed.",
+            storage: .confUserBlock,
+            key: "NVMTL_DLSS",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Auto (On if installed)"
+        ),
+        SettingDescriptor(
+            id: "dlss-preset",
+            group: .performance,
+            title: "DLSS Transformer / CNN Model Preset",
+            subtitle: "Pin a specific DLSS quality model across all modes (Preset K / J = Transformer).",
+            storage: .confUserBlock,
+            key: "NVMTL_DLSS_PRESET",
+            kind: .choice([
+                EnumOption(value: "5", label: "Preset E (CNN)"),
+                EnumOption(value: "6", label: "Preset F (CNN)"),
+                EnumOption(value: "10", label: "Preset J (Transformer)"),
+                EnumOption(value: "11", label: "Preset K (Transformer)")
+            ]),
+            effect: .relaunchApp,
+            defaultDescription: "Auto"
+        ),
+        SettingDescriptor(
+            id: "dlss-rr",
+            group: .performance,
+            title: "DLSS Ray Reconstruction",
+            subtitle: "Enable AI denoising for ray-traced scenes when supported by the game and NGX.",
+            storage: .confUserBlock,
+            key: "NVMTL_DLSS_RR",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Auto"
+        ),
+        SettingDescriptor(
+            id: "dlss-fg",
+            group: .performance,
+            title: "DLSS Frame Generation",
+            subtitle: "Enable DLSS optical-flow frame generation on Ada (RTX 40) and Blackwell (RTX 50).",
+            storage: .confUserBlock,
+            key: "NVMTL_DLSS_FG",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Off",
+            archNote: "Requires Ada (RTX 40) or Blackwell (RTX 50) hardware optical flow."
+        ),
+        SettingDescriptor(
+            id: "hwrt",
+            group: .performance,
+            title: "Hardware Ray Tracing (RT Cores)",
+            subtitle: "Opt in to hardware BVH ray traversal for supported profiles (e.g. Cyberpunk 2077).",
+            storage: .confUserBlock,
+            key: "NVMTL_HWRT",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Off"
+        ),
+        SettingDescriptor(
             id: "card",
             group: .performance,
             title: "Multi-GPU App Assignment",
@@ -513,6 +667,39 @@ public enum DriverCatalog {
             kind: .toggle,
             effect: .reboot,
             defaultDescription: "Off"
+        ),
+        SettingDescriptor(
+            id: "rtd3",
+            group: .kernel,
+            title: "Runtime D3 GPU Power Saving (nvrtd3)",
+            subtitle: "Allow laptop GPU to enter deep idle power state when unused.",
+            storage: .bootArg,
+            key: "nvrtd3",
+            kind: .toggle,
+            effect: .reboot,
+            defaultDescription: "Off"
+        ),
+        SettingDescriptor(
+            id: "acpi-backlight",
+            group: .kernel,
+            title: "Laptop ACPI Backlight Control (nvrmacpibl)",
+            subtitle: "Route internal laptop panel brightness through ACPI backlight methods.",
+            storage: .bootArg,
+            key: "nvrmacpibl",
+            kind: .toggle,
+            effect: .reboot,
+            defaultDescription: "Off"
+        ),
+        SettingDescriptor(
+            id: "aspm",
+            group: .kernel,
+            title: "PCIe ASPM L1 Link Power Saving (nvrmaspm)",
+            subtitle: "Ask NVRM to enable PCIe ASPM L1 on the upstream port (leave Default on desktops unless tested).",
+            storage: .bootArg,
+            key: "nvrmaspm",
+            kind: .toggle,
+            effect: .reboot,
+            defaultDescription: "Firmware Default"
         ),
         SettingDescriptor(
             id: "multigpu",

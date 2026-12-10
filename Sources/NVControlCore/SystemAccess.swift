@@ -49,17 +49,11 @@ public enum SystemAccess {
     private static func readSysctlUInt64(_ name: String) -> UInt64? {
         var val: UInt64 = 0
         var size = MemoryLayout<UInt64>.size
-        if sysctlbyname(name, &val, &size, nil, 0) == 0 {
-            if size == MemoryLayout<UInt32>.size {
-                var v32: UInt32 = 0
-                var s32 = MemoryLayout<UInt32>.size
-                if sysctlbyname(name, &v32, &s32, nil, 0) == 0 {
-                    return UInt64(v32)
-                }
-            }
-            return val
+        guard sysctlbyname(name, &val, &size, nil, 0) == 0 else { return nil }
+        if size == MemoryLayout<UInt32>.size {
+            return UInt64(UInt32(truncatingIfNeeded: val))
         }
-        return nil
+        return val
     }
 
     private static func readSysctlInt32(_ name: String) -> Int32? {
@@ -340,6 +334,24 @@ public enum SystemAccess {
             throw SystemCommandError.executionFailed("Refused rollback script outside \(backupRoot)")
         }
         try await runPrivilegedShell("/bin/bash \(shellSingleQuote(path))")
+    }
+
+    public static func installBundleToApplications(bundlePath: String) async throws {
+        guard bundlePath.hasSuffix(".app") else {
+            throw SystemCommandError.executionFailed("Not running from a .app bundle.")
+        }
+        let dst = "/Applications/NVControl.app"
+        let fm = FileManager.default
+        if fm.isWritableFile(atPath: "/Applications") {
+            let res = await runProcess(
+                executable: "/bin/bash",
+                arguments: ["-c", "rm -rf \(shellSingleQuote(dst)) && /usr/bin/ditto \(shellSingleQuote(bundlePath)) \(shellSingleQuote(dst))"],
+                timeoutSeconds: 15.0
+            )
+            if res.exitCode == 0 { return }
+        }
+        let cmd = "rm -rf \(shellSingleQuote(dst)) && /usr/bin/ditto \(shellSingleQuote(bundlePath)) \(shellSingleQuote(dst)) && chown -R root:admin \(shellSingleQuote(dst))"
+        try await runPrivilegedShell(cmd)
     }
 
     public static func buildSanitizedDiagnosticsReport(

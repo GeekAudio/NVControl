@@ -110,7 +110,20 @@ struct L10n: Sendable {
         case "rotscale": return "Độ phân giải scale khi xoay màn"
         case "surround": return "Ghép nhiều màn hình (Surround)"
         case "edp-backlight": return "Điều chỉnh độ sáng màn laptop (eDP AUX)"
+        case "startup-hz": return "Tần số quét ưu tiên khi khởi động"
         case "color-compression": return "Nén màu & độ sâu VRAM (DCC)"
+        case "gpu-boost": return "Chính sách tăng xung GPU (NVRM_610_BOOST)"
+        case "vram-headroom": return "VRAM dự phòng cho WindowServer"
+        case "vram-spill": return "Tràn VRAM sang System RAM (NVK_VRAM_SPILL)"
+        case "nvk-zcull": return "Loại bỏ chiều sâu phần cứng ZCULL"
+        case "nvk-depth-compr": return "Nén Depth / Stencil trên VRAM"
+        case "nvk-transfer-queue": return "Hàng đợi Copy Engine bất đồng bộ"
+        case "game-priority": return "Ưu tiên lịch GPU cho game nền trước"
+        case "dlss": return "NVIDIA DLSS Super Resolution (MetalFX)"
+        case "dlss-preset": return "Mô hình DLSS (Transformer / CNN)"
+        case "dlss-rr": return "DLSS Ray Reconstruction"
+        case "dlss-fg": return "DLSS Frame Generation"
+        case "hwrt": return "Ray Tracing phần cứng (RT Cores)"
         case "local-map-sysmem": return "Đặt Shader & Descriptor lên BAR1 VRAM"
         case "shared-vram": return "Đệm bộ nhớ Shared trên VRAM"
         case "shared-vram-budget": return "Giới hạn VRAM cho Shared Buffer"
@@ -134,6 +147,9 @@ struct L10n: Sendable {
         case "sandbox-nvdec": return "Danh sách app Sandbox dùng NVDEC"
         case "wired-cap": return "Giới hạn RAM Wired của Kernel"
         case "notebook-tgp": return "Tăng công suất động TGP cho Laptop"
+        case "rtd3": return "Tiết kiệm điện Runtime D3 khi GPU nhàn rỗi"
+        case "acpi-backlight": return "Điều chỉnh sáng màn hình qua ACPI"
+        case "aspm": return "Tiết kiệm điện liên kết PCIe ASPM L1"
         case "multigpu": return "Hỗ trợ đa GPU NVIDIA (Thử nghiệm)"
         default: return d.title
         }
@@ -154,7 +170,20 @@ struct L10n: Sendable {
         case "rotscale": return "Mở thêm mức phân giải khi xoay dọc màn hình 90° / 270°."
         case "surround": return "Bitmask gộp nhiều màn thành một màn lớn (ví dụ 3 = màn 0 + màn 1)."
         case "edp-backlight": return "Mặc định bật; tắt nếu bị xung đột thanh chỉnh sáng trên laptop."
+        case "startup-hz": return "Đặt tần số quét mong muốn (24–360 Hz) ngay khi WindowServer khởi tạo màn hình."
         case "color-compression": return "Bật nén không mất dữ liệu cho render target, MSAA và depth (WindowServer tự bỏ qua an toàn)."
+        case "gpu-boost": return "Chọn chế độ đẩy xung GPU: 'Chỉ ứng dụng' giúp WindowServer không giữ xung cao gây nóng máy."
+        case "vram-headroom": return "Dung lượng VRAM giữ trống cho macOS WindowServer & xuất hình khi game dùng gần đầy VRAM."
+        case "vram-spill": return "Cho phép đẩy bớt dữ liệu VRAM sang RAM hệ thống thay vì báo hết bộ nhớ (hữu ích cho card 6–8 GB)."
+        case "nvk-zcull": return "Dùng khối ZCULL loại bỏ sớm pixel bị che khuất từ thông số NVRM."
+        case "nvk-depth-compr": return "Bật nén không mất dữ liệu cho depth/stencil (D32F, D24S8, D16, S8) trong NVK."
+        case "nvk-transfer-queue": return "Mở hàng đợi DMA Copy Engine riêng để tải texture/buffer song song với đồ họa."
+        case "game-priority": return "Nâng mức ưu tiên lịch chạy GPU cho tiến trình game đang mở."
+        case "dlss": return "Chuyển MetalFX Temporal Upscaling sang NVIDIA DLSS khi đã cài thư viện NGX."
+        case "dlss-preset": return "Ghim cố định phiên bản mô hình DLSS (Preset K / J dùng mô hình Transformer mới nhất)."
+        case "dlss-rr": return "Bật khử nhiễu AI cho cảnh dò tia Ray Tracing khi game và NGX hỗ trợ."
+        case "dlss-fg": return "Bật tạo khung hình bằng Optical Flow (DLSS Frame Generation)."
+        case "hwrt": return "Bật tăng tốc Ray Tracing bằng nhân RT phần cứng cho các profile hỗ trợ (vd: Cyberpunk 2077)."
         case "local-map-sysmem": return "Đặt shader heap & descriptor lên BAR1 VRAM cho ứng dụng; máy Small-BAR tự rơi về RAM an toàn."
         case "shared-vram": return "Giữ Metal Shared buffer nóng trên VRAM, bỏ qua copyback chỉ đọc và gộp batch chuyển dữ liệu."
         case "shared-vram-budget": return "Mức VRAM tối đa mỗi tiến trình được dùng cho bộ nhớ Shared."
@@ -178,6 +207,9 @@ struct L10n: Sendable {
         case "sandbox-nvdec": return "Tên tiến trình các app chạy trong Sandbox được phép giải mã video GPU."
         case "wired-cap": return "Chặn trần RAM wired GPU tính bằng MiB (0 = không giới hạn, mặc định = 1/3 RAM máy)."
         case "notebook-tgp": return "Tự động mở trần công suất GPU laptop khi cắm nguồn sạc (nvrmtgp=1)."
+        case "rtd3": return "Đưa GPU laptop vào trạng thái ngủ sâu D3 khi không sử dụng để mát máy & tiết kiệm pin."
+        case "acpi-backlight": return "Điều khiển độ sáng màn hình laptop thông qua ACPI (nvrmacpibl=1)."
+        case "aspm": return "Bật PCIe ASPM L1 trên cổng gắn card (máy bàn nên giữ Mặc định tránh rơi card khi idle)."
         case "multigpu": return "Khởi tạo tăng tốc phần cứng cho nhiều card NVIDIA cùng lúc."
         default: return d.subtitle
         }
@@ -191,6 +223,8 @@ struct L10n: Sendable {
             return "Cần Resizable BAR (BAR1 ≥ VRAM); máy Small-BAR sẽ tự động giữ trên System RAM an toàn."
         case "gdq-dq":
             return "Hoạt động trên Ampere, Ada và Blackwell; tự động bỏ qua an toàn trên Turing và Hopper."
+        case "dlss-fg":
+            return "Chỉ hoạt động trên GPU Ada (RTX 40) và Blackwell (RTX 50) có phần cứng Optical Flow."
         default:
             return note
         }
@@ -207,6 +241,10 @@ struct L10n: Sendable {
         case ("shared-vram", "0"), ("hazard", "0"), ("pretranslate", "0"): return "Tắt"
         case ("shared-vram", "apps"), ("hazard", "apps"), ("pretranslate", "apps"): return "Chỉ ứng dụng (Khuyên dùng)"
         case ("shared-vram", "1"), ("hazard", "1"), ("pretranslate", "1"): return "Tất cả tiến trình"
+        case ("gpu-boost", "0"): return "Tắt (Mặc định idle)"
+        case ("gpu-boost", "apps"): return "Chỉ ứng dụng (Khuyên dùng)"
+        case ("gpu-boost", "1"): return "Theo đợt (Burst)"
+        case ("gpu-boost", "hold"): return "Giữ xung tối đa (Hold)"
         default: return opt.label
         }
     }
@@ -223,6 +261,10 @@ struct L10n: Sendable {
         case "Primary (0)": return "GPU chính (0)"
         case "None": return "Trống"
         case "Auto (1/3 RAM)": return "Tự động (1/3 RAM)"
+        case "EDID Preferred": return "Theo EDID màn hình"
+        case "Burst": return "Theo đợt (Burst)"
+        case "Auto (On if installed)": return "Tự động (Bật nếu có NGX)"
+        case "Firmware Default": return "Theo BIOS/Firmware"
         default: return d.defaultDescription
         }
     }

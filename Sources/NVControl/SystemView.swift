@@ -12,6 +12,7 @@ struct SystemView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                appPreferencesSection
                 diagnosticsCard
                 kextsSection
                 binariesSection
@@ -39,6 +40,127 @@ struct SystemView: View {
                 "Hệ thống sẽ chạy \(entry.rollbackScriptPath ?? "") với quyền quản trị để khôi phục \"\(entry.name)\".",
                 "This will run \(entry.rollbackScriptPath ?? "") with administrator privileges to restore \"\(entry.name)\"."
             ))
+        }
+    }
+
+    private var appPreferencesSection: some View {
+        ProGroupCard(title: l.t("Cài đặt ứng dụng NVControl", "NVControl App Preferences"), icon: "app.badge") {
+            VStack(spacing: 0) {
+                // Install to /Applications row
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.t("Vị trí cài đặt ứng dụng", "Application Installation"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        Text(viewModel.isRunningFromApplications
+                             ? l.t("Đang chạy trực tiếp từ /Applications/NVControl.app.", "Running from /Applications/NVControl.app.")
+                             : l.t("Sao chép NVControl.app vào /Applications để mở nhanh qua Spotlight và bật Tự khởi động.", "Copy NVControl.app to /Applications for Spotlight and Launch at Login."))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(NVTheme.textSecondary)
+                    }
+                    Spacer()
+                    if viewModel.isRunningFromApplications {
+                        StatusPill(text: "/Applications", tone: .positive, icon: "checkmark.circle.fill")
+                    } else {
+                        Button {
+                            Task { await viewModel.installToApplications() }
+                        } label: {
+                            Text(l.t("Cài vào /Applications", "Install to /Applications"))
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(NVTheme.textPrimary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(viewModel.isApplying)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+
+                // Launch at Login row
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.t("Tự khởi động cùng macOS", "Launch at Login"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        Text(l.t("Tự mở NVControl trên thanh Menu Bar mỗi khi đăng nhập macOS (SMAppService).", "Automatically start NVControl in the menu bar at macOS login."))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(NVTheme.textSecondary)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { viewModel.launchAtLoginEnabled },
+                        set: { viewModel.setLaunchAtLogin($0) }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(NVTheme.accent)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+
+                // Menu Bar Display Style
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.t("Hiển thị trên thanh Menu Bar", "Menu Bar Readout"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        Text(l.t("Chọn 'Chỉ icon' giúp app tự ngừng poll nền (0% CPU) khi đóng cửa sổ.", "Choosing 'Icon Only' pauses background polling completely (0% CPU) when closed."))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(NVTheme.textSecondary)
+                    }
+                    Spacer()
+                    ProPillSelector(
+                        options: [
+                            (MenuBarDisplayMode.tempAndUtil.rawValue, l.t("Nhiệt + %", "Temp + %")),
+                            (MenuBarDisplayMode.tempAndPower.rawValue, l.t("Nhiệt + W", "Temp + W")),
+                            (MenuBarDisplayMode.tempOnly.rawValue, l.t("Nhiệt", "Temp")),
+                            (MenuBarDisplayMode.iconOnly.rawValue, l.t("Chỉ icon", "Icon"))
+                        ],
+                        selection: Binding(
+                            get: { viewModel.menuBarMode.rawValue },
+                            set: { viewModel.menuBarMode = MenuBarDisplayMode(rawValue: $0) ?? .tempAndUtil }
+                        )
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
+
+                // Adaptive Telemetry Poll Rate
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l.t("Chu kỳ cập nhật cảm biến (Tự tiết kiệm nền)", "Telemetry Poll Rate (Adaptive)"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        Text(l.t("Tự động giãn gấp đôi chu kỳ khi thu nhỏ cửa sổ và dừng hẳn khi không hiển thị số.", "Automatically halves poll rate in background and pauses when hidden with Icon Only."))
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(NVTheme.textSecondary)
+                    }
+                    Spacer()
+                    ProPillSelector(
+                        options: [
+                            (TelemetryPollMode.fast.rawValue, l.t("Nhanh (2s)", "Fast (2s)")),
+                            (TelemetryPollMode.balanced.rawValue, l.t("Cân bằng (4s)", "Balanced (4s)")),
+                            (TelemetryPollMode.eco.rawValue, l.t("Tiết kiệm (8s)", "Eco (8s)"))
+                        ],
+                        selection: Binding(
+                            get: { viewModel.pollMode.rawValue },
+                            set: { viewModel.pollMode = TelemetryPollMode(rawValue: $0) ?? .balanced }
+                        )
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
         }
     }
 

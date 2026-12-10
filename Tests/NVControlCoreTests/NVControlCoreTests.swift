@@ -170,4 +170,40 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertTrue(GpuArchitecture.blackwell.supportsGDQ)
         XCTAssertFalse(GpuArchitecture.turing.supportsGDQ)
     }
+
+    func testAllUserBlockSettingsMatchInstallerKeptRegex() throws {
+        for desc in DriverCatalog.all where desc.storage == .confUserBlock {
+            let sampleValue: String
+            switch desc.kind {
+            case .toggle: sampleValue = "1"
+            case let .choice(opts): sampleValue = opts[0].value
+            case let .integer(minVal, maxVal, _, _): sampleValue = "\(min(max(minVal, 10), maxVal))"
+            case .fpsMap: sampleValue = "Minecraft=144,*=0"
+            case .cardMap: sampleValue = "Blender=1,*=0"
+            case .csvList: sampleValue = "Stremio"
+            }
+            let normalized = try ConfigEngine.normalize(desc, rawValue: sampleValue)
+            XCTAssertNotNil(normalized, "Expected normalized value for \(desc.id)")
+            let line = "\(desc.key)=\(normalized!)"
+            XCTAssertTrue(ConfigEngine.isKeptConfLine(line), "Key \(desc.key) would be dropped by installer KEPT regex")
+        }
+    }
+
+    func testNewBoostDlssAndKernelOptionsValidate() throws {
+        let boost = DriverCatalog.byId["gpu-boost"]!
+        XCTAssertEqual(try ConfigEngine.normalize(boost, rawValue: "apps"), "apps")
+        XCTAssertEqual(try ConfigEngine.normalize(boost, rawValue: "hold"), "hold")
+        XCTAssertThrowsError(try ConfigEngine.normalize(boost, rawValue: "turbo"))
+
+        let dlssPreset = DriverCatalog.byId["dlss-preset"]!
+        XCTAssertEqual(try ConfigEngine.normalize(dlssPreset, rawValue: "11"), "11")
+        XCTAssertThrowsError(try ConfigEngine.normalize(dlssPreset, rawValue: "99"))
+
+        let hz = DriverCatalog.byId["startup-hz"]!
+        XCTAssertEqual(try ConfigEngine.normalize(hz, rawValue: "165"), "165")
+        XCTAssertThrowsError(try ConfigEngine.normalize(hz, rawValue: "10"))
+
+        let rtd3 = DriverCatalog.byId["rtd3"]!
+        XCTAssertEqual(try ConfigEngine.normalize(rtd3, rawValue: "on"), "1")
+    }
 }

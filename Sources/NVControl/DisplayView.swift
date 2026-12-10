@@ -6,7 +6,7 @@ struct DisplayView: View {
     private var l: L10n { viewModel.l10n }
 
     private var hdrSettings: [SettingDescriptor] {
-        ["hdr", "10bit", "vrr"].compactMap { DriverCatalog.byId[$0] }
+        ["hdr", "10bit", "vrr", "startup-hz"].compactMap { DriverCatalog.byId[$0] }
     }
 
     private var colorSettings: [SettingDescriptor] {
@@ -303,6 +303,8 @@ struct ProSettingRow: View {
                         let initial: Int
                         switch descriptor.id {
                         case "shared-vram-budget": initial = 512
+                        case "vram-headroom": initial = 768
+                        case "startup-hz": initial = 144
                         case "queue-depth": initial = 8
                         case "shader-cache-mb": initial = 2048
                         case "wired-cap": initial = 8192

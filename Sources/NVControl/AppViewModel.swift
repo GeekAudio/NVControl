@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import NVControlCore
 import Observation
+import ServiceManagement
 import UniformTypeIdentifiers
 
 enum SidebarTab: String, CaseIterable, Identifiable {
@@ -33,19 +34,80 @@ enum ChartMetric: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum MenuBarDisplayMode: String, CaseIterable, Identifiable {
+    case tempAndUtil
+    case tempAndPower
+    case tempOnly
+    case iconOnly
+
+    var id: String { rawValue }
+}
+
+enum TelemetryPollMode: String, CaseIterable, Identifiable {
+    case fast
+    case balanced
+    case eco
+
+    var id: String { rawValue }
+
+    var activeSysctlSeconds: Double {
+        switch self {
+        case .fast: return 1.5
+        case .balanced: return 2.5
+        case .eco: return 5.0
+        }
+    }
+
+    var activeSmiSeconds: Double {
+        switch self {
+        case .fast: return 2.0
+        case .balanced: return 4.0
+        case .eco: return 8.0
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppViewModel {
     private static let langKey = "NVControl.language"
+    private static let menuModeKey = "NVControl.menuBarMode"
+    private static let pollModeKey = "NVControl.pollMode"
 
     var selectedTab: SidebarTab = .dashboard
     var selectedChart: ChartMetric = .temp
-    var showMenuBarTemp: Bool = true
+    var performanceSearchText: String = ""
+
     var language: AppLanguage {
+        didSet { UserDefaults.standard.set(language.rawValue, forKey: Self.langKey) }
+    }
+
+    var menuBarMode: MenuBarDisplayMode {
         didSet {
-            UserDefaults.standard.set(language.rawValue, forKey: Self.langKey)
+            UserDefaults.standard.set(menuBarMode.rawValue, forKey: Self.menuModeKey)
+            onMenuBarUpdate?(menuBarLabel)
+            updatePollingActivity()
         }
     }
+
+    var pollMode: TelemetryPollMode {
+        didSet { UserDefaults.standard.set(pollMode.rawValue, forKey: Self.pollModeKey) }
+    }
+
+    var isMainWindowVisible: Bool = true {
+        didSet { updatePollingActivity() }
+    }
+
+    var isPopoverVisible: Bool = false {
+        didSet { updatePollingActivity() }
+    }
+
+    var showMenuBarTemp: Bool {
+        get { menuBarMode != .iconOnly }
+        set { menuBarMode = newValue ? .tempAndUtil : .iconOnly }
+    }
+
+    var launchAtLoginEnabled: Bool = false
 
     var l10n: L10n { L10n(lang: language) }
 
@@ -87,6 +149,34 @@ final class AppViewModel {
         } else {
             self.language = .vi
         }
+
+        if let savedMenu = UserDefaults.standard.string(forKey: Self.menuModeKey),
+           let parsedMenu = MenuBarDisplayMode(rawValue: savedMenu) {
+            self.menuBarMode = parsedMenu
+        } else {
+            self.menuBarMode = .tempAndUtil
+        }
+
+        if let savedPoll = UserDefaults.standard.string(forKey: Self.pollModeKey),
+           let parsedPoll = TelemetryPollMode(rawValue: savedPoll) {
+            self.pollMode = parsedPoll
+        } else {
+            self.pollMode = .balanced
+        }
+
+        self.launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
+    }
+
+    var isRunningFromApplications: Bool {
+        Bundle.main.bundlePath.hasPrefix("/Applications/")
+    }
+
+    var isActivelyDisplayed: Bool {
+        isMainWindowVisible || isPopoverVisible
+    }
+
+    var shouldPollTelemetry: Bool {
+        isActivelyDisplayed || menuBarMode != .iconOnly
     }
 
     var presets: [PerformancePreset] {
@@ -110,17 +200,28 @@ final class AppViewModel {
     }
 
     var menuBarLabel: String {
-        if !showMenuBarTemp { return "" }
-        if let temp = smi.temperatureC {
-            if let util = smi.gpuUtilPct {
-                return String(format: "%.0f° %d%%", temp, util)
+        switch menuBarMode {
+        case .iconOnly:
+            return ""
+        case .tempOnly:
+            return smi.temperatureC.map { String(format: "%.0f°", $0) } ?? "GPU"
+        case .tempAndPower:
+            if let temp = smi.temperatureC, let power = smi.powerW {
+                return String(format: "%.0f° %.0fW", temp, power)
             }
-            return String(format: "%.0f°", temp)
+            return smi.temperatureC.map { String(format: "%.0f°", $0) } ?? "GPU"
+        case .tempAndUtil:
+            if let temp = smi.temperatureC {
+                if let util = smi.gpuUtilPct {
+                    return String(format: "%.0f° %d%%", temp, util)
+                }
+                return String(format: "%.0f°", temp)
+            }
+            if kernel.wiredPages > 0 {
+                return String(format: "%.0fM", kernel.wiredMiB)
+            }
+            return "GPU"
         }
-        if kernel.wiredPages > 0 {
-            return String(format: "%.0fM", kernel.wiredMiB)
-        }
-        return "GPU"
     }
 
     func start() {
@@ -130,15 +231,27 @@ final class AppViewModel {
         Task {
             await reloadConfigAndSystem()
         }
-        startPolling()
+        updatePollingActivity()
     }
 
     func stop() {
         telemetryTask?.cancel()
         smiTask?.cancel()
+        telemetryTask = nil
+        smiTask = nil
     }
 
-    func startPolling() {
+    private func updatePollingActivity() {
+        if !shouldPollTelemetry {
+            stop()
+            return
+        }
+        if telemetryTask == nil || smiTask == nil {
+            startPolling()
+        }
+    }
+
+    private func startPolling() {
         telemetryTask?.cancel()
         smiTask?.cancel()
 
@@ -148,9 +261,14 @@ final class AppViewModel {
                 let k = SystemAccess.readKernelTelemetry()
                 self.kernel = k
                 self.lastRefresh = Date()
-                self.appendHistorySample()
+                if self.isActivelyDisplayed {
+                    self.appendHistorySample()
+                }
                 self.onMenuBarUpdate?(self.menuBarLabel)
-                try? await Task.sleep(for: .seconds(1.5))
+                let interval = self.isActivelyDisplayed
+                    ? self.pollMode.activeSysctlSeconds
+                    : max(self.pollMode.activeSysctlSeconds * 2.5, 5.0)
+                try? await Task.sleep(for: .seconds(interval))
             }
         }
 
@@ -162,7 +280,10 @@ final class AppViewModel {
                     self.smi = snap
                 }
                 self.onMenuBarUpdate?(self.menuBarLabel)
-                try? await Task.sleep(for: .seconds(2.5))
+                let interval = self.isActivelyDisplayed
+                    ? self.pollMode.activeSmiSeconds
+                    : max(self.pollMode.activeSmiSeconds * 2.0, 6.0)
+                try? await Task.sleep(for: .seconds(interval))
             }
         }
     }
@@ -217,7 +338,50 @@ final class AppViewModel {
         binaries = bins
         backups = bks
         shaderCacheBytes = cacheSize
+        launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         refreshDisplays()
+    }
+
+    // MARK: - App Preferences & Install
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
+            showToast(
+                launchAtLoginEnabled
+                    ? l10n.t("Đã bật tự khởi động NVControl cùng macOS.", "Enabled Launch at Login.")
+                    : l10n.t("Đã tắt tự khởi động NVControl cùng macOS.", "Disabled Launch at Login."),
+                isError: false
+            )
+        } catch {
+            launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
+            showToast(
+                l10n.t("Cần cài NVControl vào /Applications trước khi bật tự khởi động (\(error.localizedDescription)).",
+                       "Install NVControl to /Applications before enabling Launch at Login (\(error.localizedDescription))."),
+                isError: true
+            )
+        }
+    }
+
+    func installToApplications() async {
+        isApplying = true
+        defer { isApplying = false }
+        do {
+            try await SystemAccess.installBundleToApplications(bundlePath: Bundle.main.bundlePath)
+            showToast(
+                l10n.t("Đã cài NVControl vào /Applications/NVControl.app!", "Installed NVControl to /Applications/NVControl.app!"),
+                isError: false
+            )
+        } catch let err as SystemCommandError where err == .cancelledByUser {
+            showToast(l10n.t("Đã hủy cài vào /Applications.", "Cancelled installing to /Applications."), isError: false)
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
     }
 
     // MARK: - Value Accessors
