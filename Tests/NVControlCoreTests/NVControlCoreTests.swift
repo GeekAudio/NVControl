@@ -519,5 +519,10 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertEqual(fmt3.full, "NVIDIA GeForce GTX 1660 Ti")
         XCTAssertEqual(fmt3.short, "GTX 1660 Ti")
         XCTAssertNil(fmt3.chip)
+
+        let fmt4 = GpuHardwareInfo.formatDisplayName("NVIDIA GeForce RTX 4050 Laptop GPU (NVMTL over NVIDIA GeForce RTX 4050 Laptop GPU (NVK AD107-B))")
+        XCTAssertEqual(fmt4.full, "NVIDIA GeForce RTX 4050 Laptop GPU")
+        XCTAssertEqual(fmt4.short, "RTX 4050 Laptop GPU")
+        XCTAssertEqual(fmt4.chip, "NVK AD107-B")
     }
 }

@@ -234,6 +234,13 @@ public struct GpuHardwareInfo: Equatable, Sendable {
 
     public static func formatDisplayName(_ raw: String) -> (full: String, short: String, chip: String?) {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        var chip: String? = nil
+        if let open = s.range(of: "(NVK ", options: [.caseInsensitive, .backwards]),
+           let close = s[open.lowerBound...].firstIndex(of: ")") {
+            let inside = s[s.index(after: open.lowerBound)..<close].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !inside.isEmpty { chip = inside }
+        }
+
         while s.hasPrefix("("), s.hasSuffix(")") {
             var depth = 0
             var closesAtEnd = true
@@ -251,17 +258,23 @@ public struct GpuHardwareInfo: Equatable, Sendable {
                 break
             }
         }
+
         if s.lowercased().hasPrefix("nvmtl over ") {
             s = String(s.dropFirst("nvmtl over ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if let nested = s.range(of: "(nvmtl over ", options: [.caseInsensitive]) {
+            s = String(s[..<nested.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        var chip: String? = nil
+
         if let open = s.range(of: "(NVK ", options: [.caseInsensitive, .backwards]),
            let close = s[open.lowerBound...].firstIndex(of: ")") {
-            let inside = s[s.index(after: open.lowerBound)..<close].trimmingCharacters(in: .whitespacesAndNewlines)
-            if !inside.isEmpty { chip = inside }
+            if chip == nil {
+                let inside = s[s.index(after: open.lowerBound)..<close].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !inside.isEmpty { chip = inside }
+            }
             s.removeSubrange(open.lowerBound...close)
             s = s.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+
         if s.isEmpty { s = raw.trimmingCharacters(in: .whitespacesAndNewlines) }
         var short = s
         for prefix in ["NVIDIA GeForce ", "NVIDIA "] {
