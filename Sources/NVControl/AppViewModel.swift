@@ -191,6 +191,8 @@ final class AppViewModel {
     var liveZink: LiveZinkControls = LiveZinkControls()
     var gameModeStatus: NullMothGameModeStatus = NullMothGameModeStatus()
     var isTogglingGameMode: Bool = false
+    var s3Status: S3SleepStatus = S3SleepStatus()
+    var isUpdatingS3Pmset: Bool = false
     var liveColorTone: LiveColorTone = LiveColorTone()
     var history: [TelemetrySample] = []
 
@@ -656,6 +658,40 @@ final class AppViewModel {
         }
     }
 
+    func applySafeS3Pmset() async {
+        guard !isUpdatingS3Pmset else { return }
+        isUpdatingS3Pmset = true
+        defer { isUpdatingS3Pmset = false }
+        do {
+            try await SystemAccess.applySafeS3Pmset()
+            s3Status = await SystemAccess.readS3SleepStatus(bootArgs: rawBootArgs)
+            showToast(
+                l10n.t("Đã tối ưu pmset cho Sleep S3 (hibernatemode=0, standby=0, autopoweroff=0, powernap=0).",
+                       "Optimized pmset for S3 Sleep (hibernatemode=0, standby=0, autopoweroff=0, powernap=0)."),
+                isError: false
+            )
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func restoreDefaultPmset() async {
+        guard !isUpdatingS3Pmset else { return }
+        isUpdatingS3Pmset = true
+        defer { isUpdatingS3Pmset = false }
+        do {
+            try await SystemAccess.restoreDefaultPmset()
+            s3Status = await SystemAccess.readS3SleepStatus(bootArgs: rawBootArgs)
+            showToast(
+                l10n.t("Đã khôi phục pmset về mặc định macOS (hibernatemode=3, standby=1, autopoweroff=1).",
+                       "Restored macOS default pmset (hibernatemode=3, standby=1, autopoweroff=1)."),
+                isError: false
+            )
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
     func setNullMothGameModeEnabled(_ enabled: Bool) async {
         guard !isTogglingGameMode else { return }
         isTogglingGameMode = true
@@ -688,8 +724,9 @@ final class AppViewModel {
         async let kextsTask = SystemAccess.readLoadedKexts()
         async let zinkTask = SystemAccess.readLiveZinkControls()
         async let gameModeTask = SystemAccess.readNullMothGameModeStatus()
+        async let s3Task = SystemAccess.readS3SleepStatus()
 
-        let (confText, bootArgs, kexts, zinkState, gmState) = await (confTask, bootTask, kextsTask, zinkTask, gameModeTask)
+        let (confText, bootArgs, kexts, zinkState, gmState, s3State) = await (confTask, bootTask, kextsTask, zinkTask, gameModeTask, s3Task)
 
         rawConfText = confText
         rawBootArgs = bootArgs
@@ -704,6 +741,7 @@ final class AppViewModel {
         liveControls = SystemAccess.readLiveKernelControls()
         liveZink = zinkState
         gameModeStatus = gmState
+        s3Status = s3State
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         refreshDisplays()
 

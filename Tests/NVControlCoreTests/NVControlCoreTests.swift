@@ -628,4 +628,79 @@ final class NVControlCoreTests: XCTestCase {
         status.indicatorLoaded = true
         XCTAssertTrue(status.isAnyServiceRunning)
     }
+
+    func testS3SleepSettingPmsetParserAndStatus() throws {
+        let s3Desc = try XCTUnwrap(DriverCatalog.byId["nvrm-s3-fix"])
+        XCTAssertEqual(s3Desc.key, "nvrms3fix")
+        XCTAssertEqual(s3Desc.storage, .bootArg)
+        XCTAssertEqual(try ConfigEngine.normalize(s3Desc, rawValue: "1"), "1")
+
+        let enablePlan = try ConfigEngine.buildPlan(
+            desiredValues: ["nvrm-s3-fix": "1"],
+            currentConfText: "",
+            currentBootArgs: "-v keepsyms=1"
+        )
+        let enabledArgs = try XCTUnwrap(enablePlan.newBootArgs)
+        XCTAssertTrue(enabledArgs.contains("nvrms3fix=1"))
+
+        let disablePlan = try ConfigEngine.buildPlan(
+            desiredValues: ["nvrm-s3-fix": nil],
+            currentConfText: "",
+            currentBootArgs: "-v nvrms3fix=1 keepsyms=1"
+        )
+        let disabledArgs = try XCTUnwrap(disablePlan.newBootArgs)
+        XCTAssertFalse(disabledArgs.contains("nvrms3fix=1"))
+        XCTAssertTrue(disabledArgs.contains("keepsyms=1"))
+
+        let samplePmset = """
+        System-wide power settings:
+        Currently in use:
+         standby              0
+         Sleep On Power Wake 1
+         hibernatemode        0
+         powernap             0
+         autopoweroff         0
+         proximitywake        0
+        """
+        let parsed = SystemAccess.parsePmsetOutput(samplePmset)
+        XCTAssertEqual(parsed["hibernatemode"], 0)
+        XCTAssertEqual(parsed["standby"], 0)
+        XCTAssertEqual(parsed["autopoweroff"], 0)
+        XCTAssertEqual(parsed["powernap"], 0)
+        XCTAssertEqual(parsed["proximitywake"], 0)
+
+        let muxStatus = S3SleepStatus(
+            hibernatemode: parsed["hibernatemode"],
+            standby: parsed["standby"],
+            autopoweroff: parsed["autopoweroff"],
+            powernap: parsed["powernap"],
+            gpuAcpiPath: "IOACPIPlane:/_SB/PC00/PEG1@10000/PEGP@0",
+            hasAcpiEdpMux: true,
+            hasActiveIGpu: true,
+            s3FixBootArgActive: true
+        )
+        XCTAssertTrue(muxStatus.isPmsetS3Optimized)
+        XCTAssertTrue(muxStatus.anyS3FixBootArgActive)
+        XCTAssertEqual(muxStatus.profileKind, .laptopMux)
+
+        let dgpuOnly = S3SleepStatus(
+            hibernatemode: 3,
+            standby: 1,
+            gpuAcpiPath: "IOACPIPlane:/_SB/PCI0/GPP0@10000/PEGP@0",
+            hasAcpiEdpMux: false,
+            hasActiveIGpu: false,
+            legacyLoqS3BootArgActive: true
+        )
+        XCTAssertFalse(dgpuOnly.isPmsetS3Optimized)
+        XCTAssertTrue(dgpuOnly.anyS3FixBootArgActive)
+        XCTAssertEqual(dgpuOnly.profileKind, .laptopDgpuOnly)
+
+        let desktop = S3SleepStatus(
+            gpuAcpiPath: "IOACPIPlane:/_SB/PC00/PEG0@10000/PEGP@0",
+            hasAcpiEdpMux: false,
+            hasActiveIGpu: true
+        )
+        XCTAssertEqual(desktop.profileKind, .desktopExternal)
+        XCTAssertEqual(S3SleepStatus().profileKind, .unknown)
+    }
 }

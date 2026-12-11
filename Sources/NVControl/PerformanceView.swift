@@ -55,6 +55,7 @@ struct PerformanceView: View {
                     liveKernelTogglesCard
                     liveZinkControlsCard
                     nullMothGameModeCard
+                    s3SleepControlCard
                 }
 
                 if !vramSettings.isEmpty {
@@ -352,6 +353,180 @@ struct PerformanceView: View {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    private var s3SleepControlCard: some View {
+        let s3 = viewModel.s3Status
+        let s3FixDraftOn = viewModel.draftValues["nvrm-s3-fix"] == "1"
+        let s3FixChanged = viewModel.savedValues["nvrm-s3-fix"] != viewModel.draftValues["nvrm-s3-fix"]
+        let nopmConflict = (viewModel.draftValues["nvrm-nopm"] == "1") || s3.nopmBootArgActive
+
+        let profileLabel: String = switch s3.profileKind {
+        case .laptopMux:
+            l.t("Laptop dGPU + ACPI eDP MUX", "Laptop dGPU + ACPI eDP MUX")
+        case .laptopDgpuOnly:
+            l.t("Laptop dGPU-only (không iGPU)", "Laptop dGPU-only (no iGPU)")
+        case .desktopExternal:
+            l.t("Máy bàn / Màn hình rời + iGPU", "Desktop / External Monitor + iGPU")
+        case .unknown:
+            l.t("Chưa rõ cấu trúc ACPI GPU", "ACPI GPU Topology Unknown")
+        }
+
+        return ProGroupCard(
+            title: l.t("Quản lý Sleep S3 & Đánh thức màn hình (Đa máy)", "S3 Sleep & Display Wake Control (Universal)"),
+            icon: "moon.stars"
+        ) {
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            Text(profileLabel)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(NVTheme.textPrimary)
+
+                            if let deepIdle = s3.deepIdleSupported {
+                                StatusPill(
+                                    text: deepIdle
+                                        ? l.t("S3 Deep Idle: Hỗ trợ", "S3 Deep Idle: Supported")
+                                        : l.t("S3 Deep Idle: Tắt", "S3 Deep Idle: Off"),
+                                    tone: deepIdle ? .positive : .warning
+                                )
+                            } else {
+                                StatusPill(text: l.t("Deep Idle: N/A", "Deep Idle: N/A"), tone: .neutral)
+                            }
+                        }
+                        if !s3.gpuAcpiPath.isEmpty {
+                            Text(s3.gpuAcpiPath)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(NVTheme.textSecondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider().overlay(NVTheme.hairline)
+
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            Text(l.t("Phục hồi màn hình sau Sleep S3 (nvrms3fix=1)", "Universal S3 Wake Recovery (nvrms3fix=1)"))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            if s3.anyS3FixBootArgActive {
+                                StatusPill(text: l.t("Đang bật", "Active"), tone: .positive, icon: "checkmark.circle.fill")
+                            } else {
+                                StatusPill(text: l.t("Đang tắt", "Off"), tone: .neutral)
+                            }
+                            if s3FixChanged {
+                                StatusPill(text: l.t("Chờ Áp dụng + Reboot", "Pending Apply + Reboot"), tone: .warning)
+                            }
+                        }
+                        Text(l.t(
+                            "Bật PCIe D0 settle, khôi phục ACPI eDP MUX động (MXDM/MXDS/LRST) và EDID/hotplug DP/HDMI trên NVRM đã vá.",
+                            "Enables PCIe D0 settle, dynamic ACPI eDP MUX recovery (MXDM/MXDS/LRST), and DP/HDMI EDID/hotplug restore on patched NVRM."
+                        ))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textSecondary)
+
+                        if nopmConflict && s3FixDraftOn {
+                            Text(l.t(
+                                "Cảnh báo: -nvrmnopm đang bật — sẽ vô hiệu hóa móc sleep/wake của NVRM. Tắt -nvrmnopm nếu bạn muốn test Sleep S3 đầy đủ.",
+                                "Warning: -nvrmnopm is active and bypasses NVRM sleep/wake hooks. Disable -nvrmnopm to use full S3 wake recovery."
+                            ))
+                            .font(.system(size: 11))
+                            .foregroundStyle(NVTheme.warning)
+                        }
+
+                        if let url = URL(string: "https://github.com/xnpty/S3-eDP-Wake-Fix") {
+                            Link(destination: url) {
+                                Label(
+                                    l.t("Mở bản vá S3-eDP-Wake-Fix (đa máy)", "Open S3-eDP-Wake-Fix repo (Universal)"),
+                                    systemImage: "arrow.up.right.square"
+                                )
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(NVTheme.accent)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 16)
+                    Toggle("", isOn: Binding(
+                        get: { s3FixDraftOn },
+                        set: { next in
+                            viewModel.setValue(next ? "1" : nil, for: "nvrm-s3-fix")
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider().overlay(NVTheme.hairline)
+
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            Text(l.t("Cấu hình nguồn macOS (pmset -g)", "macOS Power Management (pmset -g)"))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            StatusPill(
+                                text: s3.isPmsetS3Optimized
+                                    ? l.t("S3 Tối ưu", "S3 Optimized")
+                                    : l.t("Mặc định / Chưa tối ưu", "Default / Unoptimized"),
+                                tone: s3.isPmsetS3Optimized ? .positive : .neutral
+                            )
+                        }
+                        Text(
+                            "hibernatemode=\(s3.hibernatemode.map(String.init) ?? "-") · "
+                            + "standby=\(s3.standby.map(String.init) ?? "-") · "
+                            + "autopoweroff=\(s3.autopoweroff.map(String.init) ?? "-") · "
+                            + "powernap=\(s3.powernap.map(String.init) ?? "-")"
+                        )
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(NVTheme.textSecondary)
+                    }
+                    Spacer(minLength: 12)
+
+                    if viewModel.isUpdatingS3Pmset {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        HStack(spacing: 8) {
+                            Button {
+                                Task { await viewModel.applySafeS3Pmset() }
+                            } label: {
+                                Text(l.t("Tối ưu Sleep S3", "Optimize S3"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(s3.isPmsetS3Optimized ? NVTheme.textSecondary : NVTheme.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background((s3.isPmsetS3Optimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder((s3.isPmsetS3Optimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.35), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(s3.isPmsetS3Optimized)
+
+                            Button {
+                                Task { await viewModel.restoreDefaultPmset() }
+                            } label: {
+                                Text(l.t("Mặc định", "Defaults"))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(NVTheme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
         }
     }

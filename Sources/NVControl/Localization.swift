@@ -166,6 +166,7 @@ struct L10n: Sendable {
         case "aspm": return "Tiết kiệm điện liên kết PCIe ASPM L1"
         case "nvrm-noflip": return "Xuất hình Copy-Path an toàn (-nvrmnoflip)"
         case "nvrm-settle": return "Độ trễ khởi tạo Firmware Turing (nvrmsettle)"
+        case "nvrm-s3-fix": return "Phục hồi màn hình sau Sleep S3 (nvrms3fix=1)"
         case "nvrm-nopm": return "Tắt móc Sleep / Power Management (-nvrmnopm)"
         case "multigpu": return "Hỗ trợ đa GPU NVIDIA (Thử nghiệm)"
         default: return d.title
@@ -240,6 +241,7 @@ struct L10n: Sendable {
         case "aspm": return "Bật PCIe ASPM L1 trên cổng gắn card (máy bàn nên giữ Mặc định tránh rơi card khi idle)."
         case "nvrm-noflip": return "Giữ WindowServer ở đường copy an toàn thay vì zero-copy flip để sửa nháy con trỏ hoặc màn đen sau 60 giây."
         case "nvrm-settle": return "Tăng độ trễ chờ firmware (ms) trước khi bật màn hình — đặt 10000 ms để sửa lỗi lặp AppleKeyStore trên Turing."
+        case "nvrm-s3-fix": return "Bật PCIe D0 settle, khôi phục ACPI eDP MUX động và EDID/hotplug màn hình khi wake từ Sleep S3 (cần NVRM đã vá S3-eDP-Wake-Fix)."
         case "nvrm-nopm": return "Tách NVRM khỏi cây quản lý nguồn ngủ của macOS trên máy bàn bị mất màn hình sau khi sleep/wake."
         case "multigpu": return "Khởi tạo tăng tốc phần cứng cho nhiều card NVIDIA cùng lúc."
         default: return d.subtitle
@@ -276,6 +278,8 @@ struct L10n: Sendable {
             return "Giải pháp chính thức cho máy Turing, Small-BAR (256 MB) hoặc laptop hybrid bị chớp màn."
         case "nvrm-settle":
             return "Rất quan trọng cho dòng GTX 16 / RTX 20 (Turing) bị kẹt AppleKeyStore khi khởi động."
+        case "nvrm-s3-fix":
+            return "Hỗ trợ đa máy: laptop Intel/AMD có ACPI MUX, laptop dGPU-only không iGPU và máy bàn dùng màn hình DP/HDMI."
         case "nvrm-nopm":
             return "Hữu ích cho PC dùng Turing / Ampere / Blackwell bị lỗi đánh thức sau khi ngủ (sleep/wake)."
         default:

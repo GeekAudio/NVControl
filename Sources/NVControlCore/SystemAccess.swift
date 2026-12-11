@@ -698,6 +698,148 @@ public enum SystemAccess {
         }
     }
 
+    // MARK: - Universal S3 Sleep & Wake
+
+    public static func parsePmsetOutput(_ text: String) -> [String: Int] {
+        var values: [String: Int] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let parts = line.split(whereSeparator: \.isWhitespace)
+            guard parts.count == 2, let intVal = Int(parts[1]) else { continue }
+            values[String(parts[0])] = intVal
+        }
+        return values
+    }
+
+    private static func readLittleEndianUInt32(_ data: Data) -> UInt32? {
+        guard data.count >= 4 else { return nil }
+        return UInt32(data[0])
+            | (UInt32(data[1]) << 8)
+            | (UInt32(data[2]) << 16)
+            | (UInt32(data[3]) << 24)
+    }
+
+    private static func inspectS3AcpiTopology() -> (gpuAcpiPath: String, hasAcpiEdpMux: Bool, hasActiveIGpu: Bool) {
+        var gpuAcpiPath = ""
+        var hasAcpiEdpMux = false
+        var hasActiveIGpu = false
+
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"), &iter) == KERN_SUCCESS,
+              iter != 0 else {
+            return (gpuAcpiPath, hasAcpiEdpMux, hasActiveIGpu)
+        }
+        defer { IOObjectRelease(iter) }
+
+        while case let entry = IOIteratorNext(iter), entry != 0 {
+            defer { IOObjectRelease(entry) }
+            guard let classData = IORegistryEntryCreateCFProperty(entry, "class-code" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data,
+                  let classCode = readLittleEndianUInt32(classData),
+                  (classCode >> 16) == 0x03 else {
+                continue
+            }
+            guard let vendorData = IORegistryEntryCreateCFProperty(entry, "vendor-id" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data,
+                  let vendorId = readLittleEndianUInt32(vendorData) else {
+                continue
+            }
+
+            if vendorId == 0x8086 || vendorId == 0x1002 {
+                hasActiveIGpu = true
+            } else if vendorId == 0x10de {
+                if let path = IORegistryEntryCreateCFProperty(entry, "acpi-path" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
+                    gpuAcpiPath = path
+                }
+                var childIter: io_iterator_t = 0
+                if IORegistryEntryGetChildIterator(entry, "IOACPIPlane", &childIter) == KERN_SUCCESS, childIter != 0 {
+                    defer { IOObjectRelease(childIter) }
+                    while case let child = IOIteratorNext(childIter), child != 0 {
+                        defer { IOObjectRelease(child) }
+                        var nameBuf = io_name_t(
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                        )
+                        if IORegistryEntryGetName(child, &nameBuf) == KERN_SUCCESS {
+                            let childName = withUnsafePointer(to: &nameBuf) {
+                                $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<io_name_t>.size) {
+                                    String(cString: $0)
+                                }
+                            }
+                            if childName.hasPrefix("LCD") || childName.hasPrefix("EDP") || childName.hasPrefix("PNL") {
+                                hasAcpiEdpMux = true
+                            }
+                        }
+                        if !hasAcpiEdpMux,
+                           let adrProp = IORegistryEntryCreateCFProperty(child, "_ADR" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() {
+                            if let num = adrProp as? NSNumber {
+                                if (num.uint64Value & 0x0F00) == 0x0400 {
+                                    hasAcpiEdpMux = true
+                                }
+                            } else if let data = adrProp as? Data, let adrVal = readLittleEndianUInt32(data) {
+                                if (adrVal & 0x0F00) == 0x0400 {
+                                    hasAcpiEdpMux = true
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return (gpuAcpiPath, hasAcpiEdpMux, hasActiveIGpu)
+    }
+
+    public static func readS3SleepStatus(bootArgs: String? = nil) async -> S3SleepStatus {
+        let resolvedBootArgs = if let bootArgs {
+            bootArgs
+        } else {
+            await readBootArgs()
+        }
+        let tokens = Set(resolvedBootArgs.split(whereSeparator: \.isWhitespace).map(String.init))
+
+        async let pmsetRes = runProcess(executable: "/usr/bin/pmset", arguments: ["-g"], timeoutSeconds: 3.0)
+        async let topologyTask: (gpuAcpiPath: String, hasAcpiEdpMux: Bool, hasActiveIGpu: Bool) = Task.detached(priority: .utility) {
+            inspectS3AcpiTopology()
+        }.value
+        async let deepIdleTask: Bool? = Task.detached(priority: .utility) {
+            let rootDomain = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+            guard rootDomain != 0 else { return nil }
+            defer { IOObjectRelease(rootDomain) }
+            return IORegistryEntryCreateCFProperty(rootDomain, "IOPMDeepIdleSupported" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
+        }.value
+
+        let (pmRes, topology, deepIdle) = await (pmsetRes, topologyTask, deepIdleTask)
+        let pmValues = parsePmsetOutput(pmRes.stdout)
+
+        return S3SleepStatus(
+            deepIdleSupported: deepIdle,
+            hibernatemode: pmValues["hibernatemode"],
+            standby: pmValues["standby"],
+            autopoweroff: pmValues["autopoweroff"],
+            powernap: pmValues["powernap"],
+            proximitywake: pmValues["proximitywake"],
+            gpuAcpiPath: topology.gpuAcpiPath,
+            hasAcpiEdpMux: topology.hasAcpiEdpMux,
+            hasActiveIGpu: topology.hasActiveIGpu,
+            s3FixBootArgActive: tokens.contains("nvrms3fix=1"),
+            legacyLoqS3BootArgActive: tokens.contains("nvrmloqs3=1"),
+            nopmBootArgActive: tokens.contains("-nvrmnopm")
+        )
+    }
+
+    public static func applySafeS3Pmset() async throws {
+        let cmd = "/usr/bin/pmset -a hibernatemode 0 standby 0 autopoweroff 0 && (/usr/bin/pmset -a powernap 0 2>/dev/null || true) && (/usr/bin/pmset -a proximitywake 0 2>/dev/null || true)"
+        try await runPrivilegedShell(cmd)
+    }
+
+    public static func restoreDefaultPmset() async throws {
+        let cmd = "/usr/bin/pmset -a hibernatemode 3 standby 1 autopoweroff 1 && (/usr/bin/pmset -a powernap 1 2>/dev/null || true)"
+        try await runPrivilegedShell(cmd)
+    }
+
     public static func shaderCacheDirectories() -> [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [

@@ -550,3 +550,75 @@ public enum TelemetryParsers {
         return cleaned
     }
 }
+
+public enum S3MachineProfile: String, Equatable, Sendable {
+    case laptopMux = "laptop_mux"
+    case laptopDgpuOnly = "laptop_dgpu_only"
+    case desktopExternal = "desktop_external"
+    case unknown = "unknown"
+}
+
+public struct S3SleepStatus: Equatable, Sendable {
+    public var deepIdleSupported: Bool?
+    public var hibernatemode: Int?
+    public var standby: Int?
+    public var autopoweroff: Int?
+    public var powernap: Int?
+    public var proximitywake: Int?
+    public var gpuAcpiPath: String
+    public var hasAcpiEdpMux: Bool
+    public var hasActiveIGpu: Bool
+    public var s3FixBootArgActive: Bool
+    public var legacyLoqS3BootArgActive: Bool
+    public var nopmBootArgActive: Bool
+
+    public init(
+        deepIdleSupported: Bool? = nil,
+        hibernatemode: Int? = nil,
+        standby: Int? = nil,
+        autopoweroff: Int? = nil,
+        powernap: Int? = nil,
+        proximitywake: Int? = nil,
+        gpuAcpiPath: String = "",
+        hasAcpiEdpMux: Bool = false,
+        hasActiveIGpu: Bool = false,
+        s3FixBootArgActive: Bool = false,
+        legacyLoqS3BootArgActive: Bool = false,
+        nopmBootArgActive: Bool = false
+    ) {
+        self.deepIdleSupported = deepIdleSupported
+        self.hibernatemode = hibernatemode
+        self.standby = standby
+        self.autopoweroff = autopoweroff
+        self.powernap = powernap
+        self.proximitywake = proximitywake
+        self.gpuAcpiPath = gpuAcpiPath
+        self.hasAcpiEdpMux = hasAcpiEdpMux
+        self.hasActiveIGpu = hasActiveIGpu
+        self.s3FixBootArgActive = s3FixBootArgActive
+        self.legacyLoqS3BootArgActive = legacyLoqS3BootArgActive
+        self.nopmBootArgActive = nopmBootArgActive
+    }
+
+    public var profileKind: S3MachineProfile {
+        if hasAcpiEdpMux {
+            return .laptopMux
+        }
+        if !gpuAcpiPath.isEmpty {
+            return hasActiveIGpu ? .desktopExternal : .laptopDgpuOnly
+        }
+        return .unknown
+    }
+
+    public var anyS3FixBootArgActive: Bool {
+        s3FixBootArgActive || legacyLoqS3BootArgActive
+    }
+
+    public var isPmsetS3Optimized: Bool {
+        hibernatemode == 0
+            && (standby == nil || standby == 0)
+            && (autopoweroff == nil || autopoweroff == 0)
+            && (powernap == nil || powernap == 0)
+    }
+}
+
