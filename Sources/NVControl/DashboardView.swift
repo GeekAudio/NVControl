@@ -58,7 +58,7 @@ struct DashboardView: View {
                     }
 
                     if !viewModel.gpuInfo.hasTensorCores {
-                        StatusPill(text: l.t("GTX · Không có Tensor/RT", "GTX · No Tensor/RT"), tone: .neutral)
+                        StatusPill(text: l.t("GTX · 无 Tensor/RT", "GTX · No Tensor/RT"), tone: .neutral)
                     } else if viewModel.gpuInfo.dlssInstalled {
                         let ver = viewModel.gpuInfo.dlssVersion.map { " \($0)" } ?? ""
                         StatusPill(text: "NGX DLSS 4\(ver)", tone: .positive, icon: "sparkles")
@@ -67,7 +67,7 @@ struct DashboardView: View {
                             showDlssSetupPopover.toggle()
                         } label: {
                             StatusPill(
-                                text: l.t("Chưa cài NGX DLSS · Xem cách bật", "NGX DLSS Not Installed · How to Enable"),
+                                text: l.t("未安装 NGX DLSS · 查看启用方法", "NGX DLSS Not Installed · How to Enable"),
                                 tone: .warning,
                                 icon: "arrow.down.circle"
                             )
@@ -80,7 +80,7 @@ struct DashboardView: View {
 
                     if viewModel.gpuInfo.isSmallBar {
                         StatusPill(
-                            text: l.t("Small-BAR · An toàn", "Small-BAR · Safe Mode"),
+                            text: l.t("Small-BAR · 安全模式", "Small-BAR · Safe Mode"),
                             tone: .warning,
                             icon: "exclamationmark.shield"
                         )
@@ -96,7 +96,7 @@ struct DashboardView: View {
                 Rectangle().fill(NVTheme.hairline).frame(height: 1)
 
                 HStack(spacing: 10) {
-                    Text(l.t("Kiểm thử trực tiếp DLSS 4 & Ray Tracing:", "Live Hardware Verification:"))
+                    Text(l.t("实时硬件验证 DLSS 4 与光线追踪：", "Live Hardware Verification:"))
                         .font(.system(size: 11.5))
                         .foregroundStyle(NVTheme.textSecondary)
                         .lineLimit(1)
@@ -164,13 +164,13 @@ struct DashboardView: View {
             HStack(spacing: 6) {
                 Image(systemName: "sparkles")
                     .foregroundStyle(NVTheme.accent)
-                Text(l.t("Card có hỗ trợ DLSS 4 (Chưa cài gói NGX)", "GPU Supports DLSS 4 (NGX Runtime Not Installed)"))
+                Text(l.t("显卡支持 DLSS 4（尚未安装 NGX 运行库）", "GPU Supports DLSS 4 (NGX Runtime Not Installed)"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(NVTheme.textPrimary)
             }
 
             Text(l.t(
-                "GPU \(viewModel.gpuInfo.shortDisplayName) (\(smArchHint)) có đầy đủ nhân Tensor Core chạy DLSS 4. Khi cài driver mặc định bước tải ~750 MB NVIDIA NGX bị bỏ qua ([y/N]).",
+                "GPU \(viewModel.gpuInfo.shortDisplayName)（\(smArchHint)）具备 Tensor Core，可完整运行 DLSS 4。上游驱动安装器默认会跳过约 750 MB 的 NVIDIA NGX 可选下载（[y/N]）。",
                 "\(viewModel.gpuInfo.shortDisplayName) (\(smArchHint)) has Tensor Cores and fully supports DLSS 4. The upstream driver installer skips the optional ~750 MB NVIDIA NGX download by default ([y/N])."
             ))
             .font(.system(size: 11.5))
@@ -178,7 +178,7 @@ struct DashboardView: View {
             .fixedSize(horizontal: false, vertical: true)
 
             Text(l.t(
-                "Mở Terminal trong thư mục bộ cài driver (pkgroot) rồi chạy:",
+                "在解压后的驱动安装目录（pkgroot）中打开终端并运行：",
                 "Run this in Terminal inside your extracted driver installer folder (pkgroot):"
             ))
             .font(.system(size: 11, weight: .medium))
@@ -195,11 +195,11 @@ struct DashboardView: View {
                     NSPasteboard.general.setString(cmd, forType: .string)
                     showDlssSetupPopover = false
                     viewModel.showToast(
-                        l.t("Đã sao chép lệnh cài DLSS 4: \(cmd)", "Copied DLSS 4 install command: \(cmd)"),
+                        l.t("已复制 DLSS 4 安装命令：\(cmd)", "Copied DLSS 4 install command: \(cmd)"),
                         isError: false
                     )
                 } label: {
-                    Text(l.t("Sao chép", "Copy"))
+                    Text(l.t("复制", "Copy"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 9)
@@ -213,7 +213,7 @@ struct DashboardView: View {
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
 
             Text(l.t(
-                "Lưu ý: Game Windows qua Wine/CrossOver dùng mục riêng (nvk-runtime install-dlss). Thư mục /Library/NullMoth/dlss dùng cho MetalFX DLSS gốc trên macOS.",
+                "注意：Wine/CrossOver 中的 Windows 游戏需单独运行 nvk-runtime install-dlss。/Library/NullMoth/dlss 用于 macOS 原生 MetalFX DLSS。",
                 "Note: Wine/CrossOver games use nvk-runtime install-dlss separately. /Library/NullMoth/dlss enables native macOS MetalFX DLSS 4."
             ))
             .font(.system(size: 10.5))
@@ -240,12 +240,12 @@ struct DashboardView: View {
                 let temp = viewModel.smi.temperatureC ?? 0
                 let tempTint: Color = temp >= 88 ? NVTheme.danger : (temp >= 78 ? NVTheme.warning : NVTheme.accent)
                 let tempSub = viewModel.smi.fanRPM.map {
-                    $0 > 0 ? l.t("Quạt \($0) RPM", "Fan \($0) RPM") : l.t("Quạt 0 RPM / EC", "Fan 0 RPM / EC")
+                    $0 > 0 ? l.t("风扇 \($0) RPM", "Fan \($0) RPM") : l.t("风扇 0 RPM / EC", "Fan 0 RPM / EC")
                 } ?? (viewModel.smi.source == .iokit
-                    ? l.t("Cảm biến IOKit", "IOKit Thermal")
-                    : l.t("Cảm biến RUSD", "RUSD Thermal"))
+                    ? l.t("IOKit 传感器", "IOKit Thermal")
+                    : l.t("RUSD 传感器", "RUSD Thermal"))
                 RadialGaugeView(
-                    title: l.t("Nhiệt độ GPU", "GPU Temperature"),
+                    title: l.t("GPU 温度", "GPU Temperature"),
                     valueText: viewModel.smi.temperatureC.map { String(format: "%.0f°", $0) } ?? "—",
                     unitText: "°C",
                     subText: tempSub,
@@ -258,10 +258,10 @@ struct DashboardView: View {
                 let power = viewModel.smi.powerW ?? 0
                 let limit = max(viewModel.smi.powerLimitEnforcedW ?? max(power, 100.0), 30.0)
                 RadialGaugeView(
-                    title: l.t("Công suất điện", "Power Draw"),
+                    title: l.t("功耗", "Power Draw"),
                     valueText: viewModel.smi.powerW.map { String(format: "%.1f", $0) } ?? "—",
                     unitText: viewModel.smi.powerLimitEnforcedW.map { String(format: "/ %.0f W", $0) } ?? "W",
-                    subText: viewModel.smi.pstate.map { l.t("Trạng thái \($0)", "P-State \($0)") } ?? l.t("Điện năng tức thời", "Instant Power"),
+                    subText: viewModel.smi.pstate.map { l.t("状态 \($0)", "P-State \($0)") } ?? l.t("瞬时功耗", "Instant Power"),
                     progress: min(max(power / limit, 0), 1),
                     tint: Color.white.opacity(0.75)
                 )
@@ -276,10 +276,10 @@ struct DashboardView: View {
                     if let mem = viewModel.smi.memoryUtilPct {
                         return "Mem \(mem)%"
                     }
-                    return l.t("Mức sử dụng", "Utilization")
+                    return l.t("使用率", "Utilization")
                 }()
                 RadialGaugeView(
-                    title: l.t("Tải nhân GPU", "GPU Core Load"),
+                    title: l.t("GPU 核心负载", "GPU Core Load"),
                     valueText: viewModel.smi.gpuUtilPct.map { "\($0)" } ?? "—",
                     unitText: "%",
                     subText: utilSub,
@@ -290,12 +290,12 @@ struct DashboardView: View {
                 verticalDivider
 
                 VStack(alignment: .leading, spacing: 9) {
-                    Text(l.t("Xung nhịp & Bộ mã hóa", "Clocks & Engines"))
+                    Text(l.t("频率与引擎", "Clocks & Engines"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(NVTheme.textSecondary)
 
-                    compactKV(l.t("Nhân đồ họa", "Graphics"), viewModel.smi.graphicsClockMHz.map { "\($0) MHz" } ?? "—")
-                    compactKV(l.t("Bộ nhớ VRAM", "Memory"), viewModel.smi.memoryClockMHz.map { "\($0) MHz" } ?? "—")
+                    compactKV(l.t("图形核心", "Graphics"), viewModel.smi.graphicsClockMHz.map { "\($0) MHz" } ?? "—")
+                    compactKV(l.t("显存", "Memory"), viewModel.smi.memoryClockMHz.map { "\($0) MHz" } ?? "—")
                     let mediaText: String = {
                         if viewModel.smi.nvencUtilPct == nil && viewModel.smi.nvdecUtilPct == nil {
                             return "—"
@@ -309,8 +309,8 @@ struct DashboardView: View {
                         if reasons.isEmpty {
                             let statusLabel: String = {
                                 switch viewModel.smi.source {
-                                case .rusd: return l.t("Không nghẽn", "No Throttle")
-                                case .iokit: return l.t("Cảm biến IOKit", "IOKit Live")
+                                case .rusd: return l.t("未降频", "No Throttle")
+                                case .iokit: return l.t("IOKit 实时传感器", "IOKit Live")
                                 case .none: return "—"
                                 }
                             }()
@@ -354,7 +354,7 @@ struct DashboardView: View {
             ProCard(padding: 16) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(spacing: 6) {
-                        Text(l.t("Biểu đồ GPU", "Telemetry"))
+                        Text(l.t("GPU 图表", "Telemetry"))
                             .font(.system(size: 12.5, weight: .semibold))
                             .foregroundStyle(NVTheme.textPrimary)
                             .lineLimit(1)
@@ -362,8 +362,8 @@ struct DashboardView: View {
                         Spacer(minLength: 4)
                         ProPillSelector(
                             options: [
-                                ("temp", l.t("Nhiệt", "Temp")),
-                                ("power", l.t("Điện", "Power")),
+                                ("temp", l.t("温度", "Temp")),
+                                ("power", l.t("功耗", "Power")),
                                 ("util", "GPU %"),
                                 ("wired", "Wired")
                             ],
@@ -390,13 +390,13 @@ struct DashboardView: View {
 
             ProCard(padding: 16) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Text(l.t("Bộ nhớ & Sức khỏe Kernel", "Memory & Kernel Health"))
+                    Text(l.t("内存与内核健康", "Memory & Kernel Health"))
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(NVTheme.textPrimary)
 
                     let vramCap = max(viewModel.kernel.vramBudgetMiB, Double(max(viewModel.gpuInfo.recommendedVramMB, 1024)))
                     CapacityMeterBar(
-                        title: l.t("VRAM đã ánh xạ (NVRMFB)", "Mapped VRAM (NVRMFB)"),
+                        title: l.t("已映射 VRAM（NVRMFB）", "Mapped VRAM (NVRMFB)"),
                         valueLabel: String(format: "%.0f / %.0f MiB", viewModel.kernel.vramMappedMiB, vramCap),
                         fraction: viewModel.kernel.vramMappedMiB / vramCap,
                         peakFraction: nil,
@@ -405,7 +405,7 @@ struct DashboardView: View {
 
                     let wiredCap = max(viewModel.kernel.capWiredMiB, 1024)
                     CapacityMeterBar(
-                        title: l.t("RAM Wired của NVRM (vạch trắng = đỉnh)", "NVRM Wired RAM (white = peak)"),
+                        title: l.t("NVRM Wired 内存（白线 = 峰值）", "NVRM Wired RAM (white = peak)"),
                         valueLabel: String(format: "%.0f / %.0f MiB", viewModel.kernel.wiredMiB, wiredCap),
                         fraction: viewModel.kernel.wiredMiB / wiredCap,
                         peakFraction: viewModel.kernel.peakWiredMiB / wiredCap,
@@ -416,7 +416,7 @@ struct DashboardView: View {
 
                     HStack(spacing: 8) {
                         healthBadge(
-                            title: l.t("Độ trễ Flip TB", "Avg Flip"),
+                            title: l.t("平均 Flip 延迟", "Avg Flip"),
                             value: String(format: "%.0f µs", viewModel.kernel.avgFlipUs),
                             warning: viewModel.kernel.avgFlipUs >= 2000
                         )
@@ -458,7 +458,7 @@ struct DashboardView: View {
     private var presetsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(l.t("Cấu hình nhanh (Presets)", "Quick Performance Presets"))
+                Text(l.t("快速性能配置", "Quick Performance Presets"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(NVTheme.textSecondary)
                 Spacer()
@@ -491,8 +491,8 @@ struct DashboardView: View {
                                         if active {
                                             StatusPill(
                                                 text: preset.id == "safe-stock"
-                                                    ? l.t("Đang dùng", "Active")
-                                                    : l.t("Đang bật · Bấm để tắt", "Active · Click to off"),
+                                                    ? l.t("使用中", "Active")
+                                                    : l.t("已启用 · 点击关闭", "Active · Click to off"),
                                                 tone: .positive
                                             )
                                         }
@@ -544,9 +544,9 @@ private struct DashboardHeroSummaryLine: View {
             if viewModel.kernel.tgpPresent {
                 parts.append(
                     viewModel.kernel.tgpStateOn
-                        ? l.t("TGP Boost Bật (\(viewModel.kernel.tgpOnAC ? "Nguồn AC" : "Pin"))",
+                        ? l.t("TGP Boost 已开启（\(viewModel.kernel.tgpOnAC ? "交流电源" : "电池"))",
                               "TGP Boost On (\(viewModel.kernel.tgpOnAC ? "AC" : "Battery"))")
-                        : l.t("TGP Chờ", "TGP Idle")
+                        : l.t("TGP 待机", "TGP Idle")
                 )
             }
             return parts.joined(separator: "  ·  ")
@@ -571,25 +571,25 @@ private struct DashboardHealthBadge: View {
         let refused = viewModel.kernel.refusedWiredAllocs
         let healthy = refused == 0 && (timeouts < 20 || timeoutRatePct < 0.05)
         let healthTooltip = l.t(
-            "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) lượt chờ (\(String(format: "%.4f", timeoutRatePct))%) · Từ chối Wired RAM: \(refused)",
+            "Surface GPU 超时：\(timeouts) / \(viewModel.kernel.surfaceGpuWaits) 次等待（\(String(format: "%.4f", timeoutRatePct))%）· 拒绝 Wired 内存：\(refused)",
             "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) waits (\(String(format: "%.4f", timeoutRatePct))%) · Refused Wired RAM: \(refused)"
         )
         let telemetryLabel: String = {
             switch viewModel.smi.source {
             case .rusd:
-                return l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
+                return l.t("RUSD 传感器运行中", "Live RUSD Telemetry")
             case .iokit:
-                return l.t("Cảm biến IOKit NVAccel", "Live IOKit Telemetry")
+                return l.t("IOKit NVAccel 传感器", "Live IOKit Telemetry")
             case .none:
                 return viewModel.smiPath == nil
-                    ? l.t("Chế độ kernel sysctl", "Kernel sysctl mode")
-                    : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")
+                    ? l.t("内核 sysctl 模式", "Kernel sysctl mode")
+                    : l.t("正在同步遥测…", "Syncing telemetry…")
             }
         }()
 
         VStack(alignment: .trailing, spacing: 5) {
             StatusPill(
-                text: healthy ? l.t("Driver ổn định", "Driver Healthy") : l.t("Cần kiểm tra", "Check Health"),
+                text: healthy ? l.t("驱动正常", "Driver Healthy") : l.t("需要检查", "Check Health"),
                 tone: healthy ? .positive : .warning,
                 icon: healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
             )

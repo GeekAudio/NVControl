@@ -2,53 +2,53 @@ import Foundation
 import NVControlCore
 
 enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
-    case vi = "vi"
+    case zh = "zh"
     case en = "en"
 
     var id: String { rawValue }
-    var shortLabel: String { rawValue.uppercased() }
-    var displayName: String { self == .vi ? "Tiếng Việt" : "English" }
+    var shortLabel: String { self == .zh ? "中文" : "EN" }
+    var displayName: String { self == .zh ? "简体中文" : "English" }
 }
 
 struct L10n: Sendable {
     let lang: AppLanguage
 
-    var isVI: Bool { lang == .vi }
+    var isZH: Bool { lang == .zh }
 
-    func t(_ vi: String, _ en: String) -> String {
-        isVI ? vi : en
+    func t(_ zh: String, _ en: String) -> String {
+        isZH ? zh : en
     }
 
     func tabTitle(_ tab: SidebarTab) -> String {
         switch tab {
-        case .dashboard: return t("Tổng quan", "Overview")
-        case .display: return t("Màn hình", "Display")
-        case .performance: return t("3D & Hiệu năng", "3D & Performance")
-        case .programs: return t("Theo ứng dụng", "Programs")
-        case .system: return t("Hệ thống", "System")
+        case .dashboard: return t("概览", "Overview")
+        case .display: return t("显示", "Display")
+        case .performance: return t("3D 与性能", "3D & Performance")
+        case .programs: return t("应用配置", "Programs")
+        case .system: return t("系统", "System")
         }
     }
 
     func tabSubtitle(_ tab: SidebarTab) -> String {
         switch tab {
         case .dashboard:
-            return t("Giám sát GPU thời gian thực, xung nhịp, điện năng và cấu hình nhanh", "Real-time GPU telemetry, clocks, power, and quick profiles")
+            return t("实时 GPU 遥测、频率、功耗与快速配置", "Real-time GPU telemetry, clocks, power, and quick profiles")
         case .display:
-            return t("HDR, màu sắc, VRR / G-Sync, ColorSync LUT và độ phân giải HiDPI", "HDR, color output, VRR / G-Sync, ColorSync LUT, and HiDPI scaling")
+            return t("HDR、色彩输出、VRR / G-Sync、ColorSync LUT 与 HiDPI 缩放", "HDR, color output, VRR / G-Sync, ColorSync LUT, and HiDPI scaling")
         case .performance:
-            return t("Tinh chỉnh nén VRAM, BAR1, Metal Hazard, GDQ, Shader Cache và Kernel", "VRAM compression, BAR1, Metal Hazard, GDQ, Shader Cache, and Kernel")
+            return t("显存压缩、BAR1、Metal Hazard、GDQ、着色器缓存与内核调优", "VRAM compression, BAR1, Metal Hazard, GDQ, Shader Cache, and Kernel")
         case .programs:
-            return t("Giới hạn FPS riêng từng game/app, giải mã video NVDEC và Multi-GPU", "Per-app FPS caps, NVDEC video decode allowlist, and Multi-GPU routing")
+            return t("按游戏/应用限制帧率、NVDEC 硬解白名单与多 GPU 分配", "Per-app FPS caps, NVDEC video decode allowlist, and Multi-GPU routing")
         case .system:
-            return t("Kext đang nạp, kiểm tra binary, sao lưu/khôi phục và xuất báo cáo lỗi sạch", "Loaded kexts, driver binaries, backups, rollback, and sanitized diagnostics")
+            return t("已加载 Kext、驱动文件、备份/回滚与脱敏诊断报告", "Loaded kexts, driver binaries, backups, rollback, and sanitized diagnostics")
         }
     }
 
     func effectLabel(_ effect: SettingEffect) -> String {
         switch effect {
-        case .relaunchApp: return t("Mở lại app", "Relaunch App")
-        case .relogin: return t("Đăng xuất lại", "Log Out")
-        case .reboot: return t("Cần khởi động lại", "Reboot")
+        case .relaunchApp: return t("重新打开应用", "Relaunch App")
+        case .relogin: return t("重新登录", "Log Out")
+        case .reboot: return t("需要重启", "Reboot")
         }
     }
 
@@ -65,10 +65,10 @@ struct L10n: Sendable {
 
     func presetName(_ preset: PerformancePreset) -> String {
         switch preset.id {
-        case "balanced-apps": return t("Cân bằng (Khuyên dùng)", "Balanced Apps")
-        case "max-gaming": return t("Tối đa chơi game", "Max Gaming")
-        case "low-latency": return t("Độ trễ siêu thấp", "Low Latency")
-        case "safe-stock": return t("Mặc định an toàn", "Stock Safe")
+        case "balanced-apps": return t("均衡（推荐）", "Balanced Apps")
+        case "max-gaming": return t("游戏最大化", "Max Gaming")
+        case "low-latency": return t("超低延迟", "Low Latency")
+        case "safe-stock": return t("安全默认", "Stock Safe")
         default: return preset.name
         }
     }
@@ -77,21 +77,21 @@ struct L10n: Sendable {
         switch preset.id {
         case "balanced-apps":
             return isSmallBar
-                ? t("Tối ưu an toàn Small-BAR: nén màu DCC, giữ descriptor trên RAM, bật VRAM spill & Hazard cho ứng dụng.",
+                ? t("Small-BAR 安全方案：启用 DCC、系统内存描述符、VRAM Spill 与 Hazard；WindowServer 保持原生。",
                     "Small-BAR safe profile: DCC, System-RAM descriptors, VRAM spill & Hazard for apps; WindowServer untouched.")
-                : t("Bật nén màu DCC, BAR1 VRAM, Shared VRAM & Hazard cho ứng dụng; giữ WindowServer nguyên bản.",
+                : t("为应用启用 DCC、BAR1 VRAM、Shared VRAM 与 Hazard，同时保持 WindowServer 原生行为。",
                     "DCC, BAR1 VRAM, Shared VRAM & Hazard for apps while keeping WindowServer untouched.")
         case "max-gaming":
             return arch.supportsGDQ
-                ? t("Đầy đủ tối ưu Balanced + bật nối chuỗi compute phần cứng GDQ cho \(archLabel(arch)).",
+                ? t("包含全部均衡优化，并为 \(archLabel(arch)) 启用硬件 GDQ 命令链接。",
                     "All Balanced tuning plus hardware Dependent-QMD chaining (GDQ) for \(archLabel(arch)).")
-                : t("Đầy đủ tối ưu đồ họa & giảm độ trễ khung hình tối đa cho \(archLabel(arch)).",
+                : t("针对 \(archLabel(arch)) 启用完整图形优化，尽量降低帧延迟。",
                     "Full graphics optimizations tuned for lowest frame latency on \(archLabel(arch)).")
         case "low-latency":
-            return t("Cân bằng + hạ hàng đợi GPU xuống 4 khung hình để phản hồi chuột/phím nhạy nhất.",
+            return t("在均衡优化基础上把 GPU 队列降到 4 帧，让键鼠响应更灵敏。",
                      "Balanced tuning plus reduced GPU queue depth (4 frames) for snappier input.")
         case "safe-stock":
-            return t("Gỡ toàn bộ cờ tối ưu trong block cá nhân để về hành vi mặc định khi cần kiểm lỗi.",
+            return t("清空用户配置块中的全部优化标志，恢复默认行为以便排查问题。",
                      "Clears custom performance overrides in nvrm610.conf to restore baseline behavior.")
         default:
             return preset.subtitle
@@ -99,229 +99,229 @@ struct L10n: Sendable {
     }
 
     func settingTitle(_ d: SettingDescriptor) -> String {
-        guard isVI else { return d.title }
+        guard isZH else { return d.title }
         switch d.id {
-        case "hdr": return "Xuất hình HDR10"
-        case "10bit": return "Màu 10-bit (Scanout 30-bit)"
-        case "vrr": return "Tần số quét biến thiên (VRR / G-Sync)"
-        case "bpc": return "Độ sâu màu đầu ra"
-        case "format": return "Định dạng điểm ảnh"
-        case "range": return "Dải động màu (Dynamic Range)"
-        case "hidpi": return "Chế độ HiDPI Retina"
-        case "surround": return "Ghép nhiều màn hình (Surround)"
-        case "edp-backlight": return "Điều chỉnh độ sáng màn laptop (eDP AUX)"
-        case "startup-hz": return "Tần số quét ưu tiên khi khởi động"
-        case "color-compression": return "Nén màu & độ sâu VRAM (DCC)"
-        case "gpu-boost": return "Chính sách tăng xung GPU (NVRM_610_BOOST)"
-        case "vram-headroom": return "VRAM dự phòng cho WindowServer"
-        case "surfin-stage-batch": return "Gom batch tải lên IOSurface (v3.4+)"
-        case "vram-spill": return "Tràn VRAM sang System RAM (NVK_VRAM_SPILL)"
-        case "nvk-bar-vram": return "Đặt Buffer Host-Visible lên BAR1 VRAM"
-        case "maxpower-mw": return "Giới hạn công suất GPU Desktop (mW)"
-        case "event-wait": return "Chờ đồng bộ sự kiện GPU (NVRM_EVENT_WAIT)"
-        case "nvk-zcull": return "Loại bỏ chiều sâu phần cứng ZCULL"
-        case "nvk-depth-compr": return "Nén Depth / Stencil trên VRAM"
-        case "nvk-transfer-queue": return "Hàng đợi Copy Engine bất đồng bộ"
-        case "game-priority": return "Ưu tiên lịch GPU cho game nền trước"
-        case "game-lower-bg": return "Hạ ưu tiên GPU các app chạy nền (Game Mode)"
-        case "dlss": return "NVIDIA DLSS Super Resolution (MetalFX)"
-        case "dlss-preset": return "Mô hình DLSS (Transformer / CNN)"
-        case "dlss-rr": return "DLSS Ray Reconstruction"
-        case "dlss-fg": return "DLSS Frame Generation"
-        case "hwrt": return "Ray Tracing phần cứng (RT Cores)"
-        case "nvk-hwrt-query": return "Truy vấn Ray Tracing phần cứng NVK (v3.4+)"
-        case "nvk-curves": return "Ray Tracing tóc & đường cong (NVK_CURVES)"
-        case "nvconv": return "Tăng tốc tích chập MPS / CoreML (NVConv)"
-        case "nvconv-tc64": return "Nhân FP32 vector & Tensor-Core 64×64 (PR #56)"
-        case "nvconv-mma": return "Nhánh Tensor-Core HMMA trong NVConv"
-        case "nvconv-tf32": return "Độ chính xác Tensor-Core AI / CoreML (TF32)"
-        case "ws-rt-gate": return "Ngưỡng VRAM mở khóa menu Ray Tracing"
-        case "local-map-sysmem": return "Đặt Shader & Descriptor lên BAR1 VRAM"
-        case "shared-vram": return "Đệm bộ nhớ Shared trên VRAM"
-        case "shared-vram-budget": return "Giới hạn VRAM cho Shared Buffer"
-        case "hazard": return "Metal Hazard Tracking & Dynamic Rendering"
-        case "hazard-dispatch": return "Chồng lấp Compute trong cùng Encoder"
-        case "image-layout-general": return "Thống nhất Image Layout GENERAL"
-        case "gdq-dq": return "Nối chuỗi Compute phần cứng (GDQ)"
-        case "pretranslate": return "Dịch sẵn Shader chạy nền"
-        case "pretranslate-threads": return "Số luồng dịch Shader nền"
-        case "pipeline-threads": return "Số luồng biên dịch Pipeline"
-        case "private-pool": return "Pool cấp phát Private Buffer"
-        case "image-pool": return "Pool cấp phát Texture / Image"
-        case "queue-depth": return "Chế độ độ trễ thấp (Hàng đợi GPU)"
-        case "shader-cache-mb": return "Giới hạn dung lượng Shader Cache"
-        case "fps-limit": return "Giới hạn khung hình (FPS)"
-        case "app-profiles": return "Profile tối ưu tích hợp sẵn theo game"
-        case "angle-metal": return "Tăng tốc trình duyệt Chrome/Electron ANGLE Metal"
-        case "metal4": return "Lớp API Metal 4 trên macOS 26 Tahoe"
-        case "gpu-accounting": return "Báo % GPU lên Activity Monitor"
-        case "card": return "Chọn GPU cho từng ứng dụng"
-        case "nvencvt": return "Mã hóa video phần cứng NVENC (VideoToolbox)"
-        case "webkit-nvdec": return "Giải mã video WebKit / Safari (NVDEC)"
-        case "sandbox-nvdec": return "Danh sách app Sandbox dùng NVDEC"
-        case "wired-cap": return "Giới hạn RAM Wired của Kernel"
-        case "notebook-tgp": return "Tăng công suất động TGP cho Laptop"
-        case "rtd3": return "Tiết kiệm điện Runtime D3 khi GPU nhàn rỗi"
-        case "acpi-backlight": return "Điều chỉnh sáng màn hình qua ACPI"
-        case "aspm": return "Tiết kiệm điện liên kết PCIe ASPM L1"
-        case "nvrm-noflip": return "Xuất hình Copy-Path an toàn (-nvrmnoflip)"
-        case "nvrm-settle": return "Độ trễ khởi tạo Firmware Turing (nvrmsettle)"
-        case "nvrm-nopm": return "Tắt móc Sleep / Power Management (-nvrmnopm)"
-        case "multigpu": return "Hỗ trợ đa GPU NVIDIA (Thử nghiệm)"
+        case "hdr": return "HDR10 输出"
+        case "10bit": return "10 位色彩（30 位扫描输出）"
+        case "vrr": return "可变刷新率（VRR / G-Sync）"
+        case "bpc": return "输出色深"
+        case "format": return "像素格式"
+        case "range": return "动态范围"
+        case "hidpi": return "HiDPI Retina 模式"
+        case "surround": return "多显示器拼接（Surround）"
+        case "edp-backlight": return "笔记本屏幕亮度（eDP AUX）"
+        case "startup-hz": return "启动时优先刷新率"
+        case "color-compression": return "颜色与显存压缩（DCC）"
+        case "gpu-boost": return "GPU 升频策略（NVRM_610_BOOST）"
+        case "vram-headroom": return "为 WindowServer 预留 VRAM"
+        case "surfin-stage-batch": return "批量上传 IOSurface（v3.4+）"
+        case "vram-spill": return "VRAM 溢出到系统内存（NVK_VRAM_SPILL）"
+        case "nvk-bar-vram": return "将 Host-Visible 缓冲区放入 BAR1 VRAM"
+        case "maxpower-mw": return "桌面 GPU 功耗上限（mW）"
+        case "event-wait": return "GPU 事件同步等待（NVRM_EVENT_WAIT）"
+        case "nvk-zcull": return "硬件 ZCULL 深度剔除"
+        case "nvk-depth-compr": return "VRAM 深度/模板压缩"
+        case "nvk-transfer-queue": return "异步 Copy Engine 队列"
+        case "game-priority": return "前台游戏 GPU 调度优先"
+        case "game-lower-bg": return "降低后台应用 GPU 优先级（游戏模式）"
+        case "dlss": return "NVIDIA DLSS 超分辨率（MetalFX）"
+        case "dlss-preset": return "DLSS 模型（Transformer / CNN）"
+        case "dlss-rr": return "DLSS 光线重建"
+        case "dlss-fg": return "DLSS 帧生成"
+        case "hwrt": return "硬件光线追踪（RT 核心）"
+        case "nvk-hwrt-query": return "NVK 硬件光线追踪查询（v3.4+）"
+        case "nvk-curves": return "毛发与曲线光线追踪（NVK_CURVES）"
+        case "nvconv": return "MPS / CoreML 卷积加速（NVConv）"
+        case "nvconv-tc64": return "FP32 向量与 Tensor Core 64×64（PR #56）"
+        case "nvconv-mma": return "NVConv 中的 Tensor Core HMMA 分支"
+        case "nvconv-tf32": return "AI / CoreML Tensor Core 精度（TF32）"
+        case "ws-rt-gate": return "光线追踪菜单 VRAM 解锁阈值"
+        case "local-map-sysmem": return "将 Shader 与 Descriptor 放入 BAR1 VRAM"
+        case "shared-vram": return "VRAM 上的 Shared 缓冲"
+        case "shared-vram-budget": return "Shared 缓冲区 VRAM 上限"
+        case "hazard": return "Metal Hazard Tracking 与动态渲染"
+        case "hazard-dispatch": return "同一 Encoder 内的 Compute 重叠"
+        case "image-layout-general": return "统一 Image Layout GENERAL"
+        case "gdq-dq": return "硬件 Compute 链接（GDQ）"
+        case "pretranslate": return "后台着色器预翻译"
+        case "pretranslate-threads": return "后台着色器翻译线程数"
+        case "pipeline-threads": return "Pipeline 编译线程数"
+        case "private-pool": return "Private Buffer 分配池"
+        case "image-pool": return "Texture / Image 分配池"
+        case "queue-depth": return "低延迟模式（GPU 队列）"
+        case "shader-cache-mb": return "着色器缓存大小上限"
+        case "fps-limit": return "帧率限制（FPS）"
+        case "app-profiles": return "内置游戏优化配置"
+        case "angle-metal": return "加速 Chrome/Electron ANGLE Metal"
+        case "metal4": return "macOS 26 Tahoe 的 Metal 4 API"
+        case "gpu-accounting": return "在活动监视器显示 GPU %"
+        case "card": return "为每个应用选择 GPU"
+        case "nvencvt": return "硬件视频编码 NVENC（VideoToolbox）"
+        case "webkit-nvdec": return "WebKit / Safari 视频解码（NVDEC）"
+        case "sandbox-nvdec": return "使用 NVDEC 的沙盒应用白名单"
+        case "wired-cap": return "内核 Wired 内存上限"
+        case "notebook-tgp": return "笔记本动态 TGP 功耗提升"
+        case "rtd3": return "GPU 空闲时 Runtime D3 节能"
+        case "acpi-backlight": return "通过 ACPI 调节屏幕亮度"
+        case "aspm": return "PCIe ASPM L1 链路节能"
+        case "nvrm-noflip": return "安全 Copy-Path 扫描输出（-nvrmnoflip）"
+        case "nvrm-settle": return "Turing 固件初始化延迟（nvrmsettle）"
+        case "nvrm-nopm": return "关闭睡眠/电源管理挂钩（-nvrmnopm）"
+        case "multigpu": return "多 NVIDIA GPU 支持（实验性）"
         default: return d.title
         }
     }
 
     func settingSubtitle(_ d: SettingDescriptor) -> String {
-        guard isVI else { return d.subtitle }
+        guard isZH else { return d.subtitle }
         switch d.id {
-        case "hdr": return "Bật tín hiệu HDR10 cho màn hình hỗ trợ PQ trong EDID."
-        case "10bit": return "Hiển thị bề mặt 30-bit và mở chế độ màu 10-bit trên màn hình tương thích."
-        case "vrr": return "Cho phép WindowServer bật Adaptive-Sync / G-Sync Compatible."
-        case "bpc": return "Số bit mỗi kênh màu truyền qua cáp DisplayPort / HDMI."
-        case "format": return "Chuẩn mã hóa màu truyền ra màn hình (RGB hoặc YCbCr)."
-        case "range": return "Full (0–255) cho màn máy tính hoặc Limited (16–235) cho TV."
-        case "hidpi": return "Tạo các mức phân giải sắc nét kiểu Retina gấp đôi mật độ điểm ảnh."
-        case "surround": return "Bitmask gộp nhiều màn thành một màn lớn (ví dụ 3 = màn 0 + màn 1)."
-        case "edp-backlight": return "Bật điều khiển độ sáng màn laptop qua DisplayPort AUX (nvfbedpbl=1) nếu ACPI không hoạt động."
-        case "startup-hz": return "Đặt tần số quét mong muốn (24–360 Hz) ngay khi WindowServer khởi tạo màn hình."
-        case "color-compression": return "Bật nén không mất dữ liệu cho render target, MSAA và depth (WindowServer tự bỏ qua an toàn)."
-        case "gpu-boost": return "Chọn chế độ đẩy xung GPU: 'Chỉ ứng dụng' giúp WindowServer không giữ xung cao gây nóng máy."
-        case "vram-headroom": return "Dung lượng VRAM giữ trống cho macOS WindowServer & xuất hình khi game dùng gần đầy VRAM."
-        case "surfin-stage-batch": return "Gom các lượt tải lên IOSurface theo batch để tăng tốc WindowServer, video và ứng dụng Metal (v3.4+)."
-        case "vram-spill": return "Cho phép đẩy bớt dữ liệu VRAM sang RAM hệ thống thay vì báo hết bộ nhớ (hữu ích cho card 6–8 GB)."
-        case "nvk-bar-vram": return "Đặt buffer Vulkan host-visible lên BAR1 VRAM; tắt (0) để ép về GART System RAM trên card Small-BAR 256 MB."
-        case "maxpower-mw": return "Yêu cầu trần công suất GPU theo milliwatt cho card desktop RTX 30/40/50 (vd 250000 = 250 W; 0 = mặc định VBIOS)."
-        case "event-wait": return "Dùng ngắt sự kiện kernel khi chờ GPU; tắt (0) để chuyển sang polling giảm độ trễ (tối ưu cho Blackwell/Ada/Ampere)."
-        case "nvk-zcull": return "Dùng khối ZCULL loại bỏ sớm pixel bị che khuất từ thông số NVRM."
-        case "nvk-depth-compr": return "Bật nén không mất dữ liệu cho depth/stencil (D32F, D24S8, D16, S8) trong NVK."
-        case "nvk-transfer-queue": return "Mở hàng đợi DMA Copy Engine riêng để tải texture/buffer song song với đồ họa."
-        case "game-priority": return "Nâng mức ưu tiên lịch GPU cho game; tắt (0) để ép tắt ngay cả khi máy có cài NullMoth Game Mode."
-        case "game-lower-bg": return "Hạ mức ưu tiên GPU của các ứng dụng Metal chạy nền khi có game toàn màn hình; đặt Tắt (0) để vô hiệu hóa."
-        case "dlss": return "Chuyển MetalFX Temporal Upscaling sang NVIDIA DLSS khi đã cài thư viện NGX."
-        case "dlss-preset": return "Ghim cố định phiên bản mô hình DLSS (Preset K / J dùng mô hình Transformer mới nhất)."
-        case "dlss-rr": return "Bật khử nhiễu AI cho cảnh dò tia Ray Tracing khi game và NGX hỗ trợ."
-        case "dlss-fg": return "Bật tạo khung hình bằng Optical Flow (DLSS Frame Generation)."
-        case "hwrt": return "Bật tăng tốc Ray Tracing bằng nhân RT phần cứng cho các profile hỗ trợ (vd: Cyberpunk 2077)."
-        case "nvk-hwrt-query": return "Bật tăng tốc phần cứng cho ray query ngay trong driver Vulkan NVK (v3.4+)."
-        case "nvk-curves": return "Bật tăng tốc phần cứng cho hình học dạng đường cong / tóc trong Ray Tracing NVK."
-        case "nvconv": return "Tăng tốc lớp tích chập 2D của Metal Performance Shaders (CoreML) bằng nhân NVIDIA tự xác minh độ chính xác."
-        case "nvconv-tc64": return "Bật bộ nhân FP32 float4 (bv128/bv64/c4k1) và Tensor-Core 64×64 (s64v/f64vf) từ PR #56."
-        case "nvconv-mma": return "Dùng nhân Tensor Core HMMA trong NVConv; tắt (0) trên GTX 16xx để chỉ chạy nhánh FP32 float4."
-        case "nvconv-tf32": return "Tuỳ chọn nạp FP16 / tích luỹ FP32 trên Tensor Core (vẫn khóa epilogue theo FP32) giúp tăng mạnh tốc độ ML & Geekbench."
-        case "ws-rt-gate": return "Mức working-set tối thiểu báo về cho game để mở khóa tùy chọn Ray Tracing trong menu game."
-        case "local-map-sysmem": return "Đặt shader heap & descriptor lên BAR1 VRAM cho ứng dụng; máy Small-BAR tự rơi về RAM an toàn."
-        case "shared-vram": return "Giữ Metal Shared buffer nóng trên VRAM, bỏ qua copyback chỉ đọc và gộp batch chuyển dữ liệu."
-        case "shared-vram-budget": return "Mức VRAM tối đa mỗi tiến trình được dùng cho bộ nhớ Shared."
-        case "hazard": return "Dùng Vulkan 1.3 dynamic rendering và rào chắn chính xác thay cho barrier thô."
-        case "hazard-dispatch": return "Theo dõi phụ thuộc từng lệnh dispatch trong compute encoder để bỏ barrier thừa."
-        case "image-layout-general": return "Giảm chuyển đổi layout giữa render pass và compute shader."
-        case "gdq-dq": return "Nối chuỗi các lệnh compute liên tiếp trực tiếp trên phần cứng GPU."
-        case "pretranslate": return "Biên dịch Metal shader sang SPIR-V trước khi vẽ để giảm khựng khung hình."
-        case "pretranslate-threads": return "Số luồng CPU chạy nền để dịch sẵn shader."
-        case "pipeline-threads": return "Số luồng song song khi dựng Vulkan graphics/compute pipeline."
-        case "private-pool": return "Tái sử dụng vùng nhớ Private buffer nhỏ để giảm tải gọi kernel RM."
-        case "image-pool": return "Tái sử dụng texture tạm thời (hữu ích cho cả WindowServer)."
-        case "queue-depth": return "Số lệnh GPU tối đa được xếp hàng trước (thấp hơn giảm input lag, mặc định 16)."
-        case "shader-cache-mb": return "Tự dọn bộ nhớ đệm SPIR-V / AIR khi vượt ngưỡng này (0 = không tự cắt)."
-        case "fps-limit": return "Giới hạn FPS chung hoặc riêng từng app (10–1000; 0 = không giới hạn)."
-        case "app-profiles": return "Bật bộ tinh chỉnh tương thích sẵn theo từng game phổ biến."
-        case "angle-metal": return "Cho phép Chrome, Edge, Discord, Electron dùng ANGLE Metal phần cứng; tắt (0) khi cần khoanh vùng lỗi trình duyệt."
-        case "metal4": return "Bật hỗ trợ Metal 4 family & command queue trên macOS 26; tắt (0) nếu có app bị lỗi riêng với Metal 4."
-        case "gpu-accounting": return "Hiển thị mức dùng GPU % theo từng app trong Activity Monitor (tốn nhẹ CPU)."
-        case "card": return "Chỉ định card chạy cho app trên máy nhiều GPU (0 = card chính, 1..7 = card phụ)."
-        case "nvencvt": return "Bật bộ mã hóa video phần cứng NVIDIA cho VideoToolbox."
-        case "webkit-nvdec": return "Bật giải mã video phần cứng trên Safari / WebKit qua NVWebKitFixup."
-        case "sandbox-nvdec": return "Tên tiến trình các app chạy trong Sandbox được phép giải mã video GPU."
-        case "wired-cap": return "Chặn trần RAM wired GPU tính bằng MiB (0 = không giới hạn, mặc định = 1/3 RAM máy)."
-        case "notebook-tgp": return "Tự động mở trần công suất GPU laptop khi cắm nguồn sạc (nvrmtgp=1)."
-        case "rtd3": return "Đưa GPU laptop vào trạng thái ngủ sâu D3 khi không sử dụng để mát máy & tiết kiệm pin."
-        case "acpi-backlight": return "Điều khiển độ sáng màn hình laptop thông qua ACPI (nvrmacpibl=1)."
-        case "aspm": return "Bật PCIe ASPM L1 trên cổng gắn card (máy bàn nên giữ Mặc định tránh rơi card khi idle)."
-        case "nvrm-noflip": return "Giữ WindowServer ở đường copy an toàn thay vì zero-copy flip để sửa nháy con trỏ hoặc màn đen sau 60 giây."
-        case "nvrm-settle": return "Tăng độ trễ chờ firmware (ms) trước khi bật màn hình — đặt 10000 ms để sửa lỗi lặp AppleKeyStore trên Turing."
-        case "nvrm-nopm": return "Tách NVRM khỏi cây quản lý nguồn ngủ của macOS trên máy bàn bị mất màn hình sau khi sleep/wake."
-        case "multigpu": return "Khởi tạo tăng tốc phần cứng cho nhiều card NVIDIA cùng lúc."
+        case "hdr": return "为 EDID 支持 PQ 的显示器启用 HDR10 信号。"
+        case "10bit": return "显示 30 位表面，并在兼容显示器上启用 10 位色彩。"
+        case "vrr": return "允许 WindowServer 启用 Adaptive-Sync / G-Sync Compatible。"
+        case "bpc": return "通过 DisplayPort / HDMI 传输的每通道色深。"
+        case "format": return "输出到显示器的色彩编码格式（RGB 或 YCbCr）。"
+        case "range": return "电脑显示器用 Full（0–255），电视用 Limited（16–235）。"
+        case "hidpi": return "创建像素密度翻倍的 Retina 清晰分辨率档位。"
+        case "surround": return "把多台显示器合并为一个大桌面（例如 3 = 显示器 0 + 显示器 1）。"
+        case "edp-backlight": return "当 ACPI 调光不可用时，通过 DisplayPort AUX 控制笔记本亮度（nvfbedpbl=1）。"
+        case "startup-hz": return "WindowServer 初始化显示器时使用的目标刷新率（24–360 Hz）。"
+        case "color-compression": return "为渲染目标、MSAA 和深度启用无损压缩（WindowServer 会自动安全回退）。"
+        case "gpu-boost": return "选择 GPU 升频模式；“仅应用”可避免 WindowServer 长时间高频发热。"
+        case "vram-headroom": return "当游戏接近占满 VRAM 时，为 macOS WindowServer 和扫描输出预留的显存。"
+        case "surfin-stage-batch": return "批量执行 IOSurface 上传，提升 WindowServer、视频和 Metal 应用性能（v3.4+）。"
+        case "vram-spill": return "把部分 VRAM 数据溢出到系统内存，而不是直接报显存不足（适合 6–8 GB 显卡）。"
+        case "nvk-bar-vram": return "把 Vulkan host-visible 缓冲区放入 BAR1 VRAM；设为 0 可强制回到 GART 系统内存，适合 256 MB Small-BAR 显卡。"
+        case "maxpower-mw": return "为桌面 RTX 30/40/50 显卡设置毫瓦功耗上限（例如 250000 = 250 W；0 = VBIOS 默认）。"
+        case "event-wait": return "等待 GPU 时使用内核事件中断；设为 0 改为轮询以降低延迟（适合 Blackwell/Ada/Ampere）。"
+        case "nvk-zcull": return "使用 NVRM 参数提供的硬件 ZCULL 早期遮挡剔除。"
+        case "nvk-depth-compr": return "在 NVK 中为 depth/stencil（D32F、D24S8、D16、S8）启用无损压缩。"
+        case "nvk-transfer-queue": return "启用独立 DMA Copy Engine 队列，并行上传纹理/缓冲区与图形命令。"
+        case "game-priority": return "提高游戏的 GPU 调度优先级；设为 0 可在安装 NullMoth Game Mode 时仍强制关闭。"
+        case "game-lower-bg": return "全屏游戏运行时降低后台 Metal 应用的 GPU 优先级；设为 0 可禁用。"
+        case "dlss": return "安装 NGX 运行库后，把 MetalFX 时域升采样切换到 NVIDIA DLSS。"
+        case "dlss-preset": return "固定 DLSS 模型版本（Preset K / J 使用最新 Transformer 模型）。"
+        case "dlss-rr": return "当游戏和 NGX 支持时，为光线追踪场景启用 AI 降噪。"
+        case "dlss-fg": return "使用光流生成插帧（DLSS Frame Generation）。"
+        case "hwrt": return "为支持的配置启用硬件 RT 核心光线追踪（例如 Cyberpunk 2077）。"
+        case "nvk-hwrt-query": return "直接在 Vulkan NVK 驱动中启用硬件 ray query（v3.4+）。"
+        case "nvk-curves": return "在 NVK 光线追踪中为曲线几何和毛发启用硬件加速。"
+        case "nvconv": return "使用 NVIDIA 精度验证过的核心加速 Metal Performance Shaders（CoreML）二维卷积。"
+        case "nvconv-tc64": return "启用 PR #56 的 FP32 float4（bv128/bv64/c4k1）和 Tensor Core 64×64（s64v/f64vf）核心。"
+        case "nvconv-mma": return "在 NVConv 中使用 Tensor Core HMMA 核心；GTX 16xx 请设为 0，仅运行 FP32 float4 分支。"
+        case "nvconv-tf32": return "在 Tensor Core 上使用 FP16 输入 / FP32 累加（结尾仍锁定 FP32），大幅提升 ML 与 Geekbench 性能。"
+        case "ws-rt-gate": return "向游戏报告的最低 working-set，用于解锁游戏菜单中的光线追踪选项。"
+        case "local-map-sysmem": return "把 Shader heap 与 Descriptor 放入应用的 BAR1 VRAM；Small-BAR 机器会自动安全回退到系统内存。"
+        case "shared-vram": return "让 Metal Shared buffer 保持在 VRAM，省略只读回拷并合并传输批次。"
+        case "shared-vram-budget": return "每个进程可用于 Shared 缓冲区的 VRAM 上限。"
+        case "hazard": return "使用 Vulkan 1.3 动态渲染和精确依赖屏障替代粗粒度 barrier。"
+        case "hazard-dispatch": return "跟踪 compute encoder 中每次 dispatch 的依赖，移除多余 barrier。"
+        case "image-layout-general": return "减少 render pass 与 compute shader 之间的布局切换。"
+        case "gdq-dq": return "直接在 GPU 硬件上链接连续的 compute 命令。"
+        case "pretranslate": return "绘制前把 Metal shader 预先编译为 SPIR-V，减少卡顿。"
+        case "pretranslate-threads": return "后台预翻译 shader 使用的 CPU 线程数。"
+        case "pipeline-threads": return "并行构建 Vulkan graphics/compute pipeline 的线程数。"
+        case "private-pool": return "复用小型 Private buffer 内存，减少 RM 内核调用。"
+        case "image-pool": return "复用临时纹理（对 WindowServer 也有帮助）。"
+        case "queue-depth": return "最多可排队的 GPU 命令数（越低输入延迟越小，默认 16）。"
+        case "shader-cache-mb": return "SPIR-V / AIR 缓存超过此上限时自动清理（0 = 不自动裁剪）。"
+        case "fps-limit": return "设置全局或按应用帧率限制（10–1000；0 = 不限制）。"
+        case "app-profiles": return "为常见游戏启用内置兼容优化配置。"
+        case "angle-metal": return "允许 Chrome、Edge、Discord 和 Electron 使用硬件 ANGLE Metal；排查浏览器问题时可设为 0。"
+        case "metal4": return "在 macOS 26 上启用 Metal 4 family 与 command queue；个别应用异常时可设为 0。"
+        case "gpu-accounting": return "在活动监视器中按应用显示 GPU 使用率（会少量占用 CPU）。"
+        case "card": return "在多 GPU 机器上为应用指定显卡（0 = 主卡，1..7 = 副卡）。"
+        case "nvencvt": return "为 VideoToolbox 启用 NVIDIA 硬件视频编码器。"
+        case "webkit-nvdec": return "通过 NVWebKitFixup 在 Safari / WebKit 中启用硬件视频解码。"
+        case "sandbox-nvdec": return "允许使用 GPU 视频解码的沙盒应用进程名。"
+        case "wired-cap": return "限制 GPU wired 内存上限（MiB；0 = 不限制，默认为内存的 1/3）。"
+        case "notebook-tgp": return "接通电源时自动解除笔记本 GPU 功耗上限（nvrmtgp=1）。"
+        case "rtd3": return "笔记本 GPU 空闲时进入 D3 深度睡眠以降温并省电。"
+        case "acpi-backlight": return "通过 ACPI 控制笔记本屏幕亮度（nvrmacpibl=1）。"
+        case "aspm": return "在显卡插槽上启用 PCIe ASPM L1（台式机建议保持默认，避免空闲掉卡）。"
+        case "nvrm-noflip": return "让 WindowServer 保持安全 copy 路径而非 zero-copy flip，用于修复光标闪烁或 60 秒后黑屏。"
+        case "nvrm-settle": return "增加点亮屏幕前的固件等待时间（ms）；Turing 反复出现 AppleKeyStore 错误时可设为 10000 ms。"
+        case "nvrm-nopm": return "在睡眠/唤醒后丢失显示的台式机上，将 NVRM 移出 macOS 电源管理树。"
+        case "multigpu": return "同时为多张 NVIDIA 显卡初始化硬件加速。"
         default: return d.subtitle
         }
     }
 
     func settingArchNote(_ d: SettingDescriptor) -> String? {
         guard let note = d.archNote else { return nil }
-        guard isVI else { return note }
+        guard isZH else { return note }
         switch d.id {
         case "local-map-sysmem":
-            return "Cần Resizable BAR (BAR1 ≥ VRAM); máy Small-BAR sẽ tự động giữ trên System RAM an toàn."
+            return "需要 Resizable BAR（BAR1 ≥ VRAM）；Small-BAR 机器会自动保持在系统内存。"
         case "gdq-dq":
-            return "Hoạt động trên Ampere, Ada và Blackwell; tự động bỏ qua an toàn trên Turing và Hopper."
+            return "支持 Ampere、Ada 和 Blackwell；在 Turing 与 Hopper 上会自动安全跳过。"
         case "dlss-fg":
-            return "Chỉ hoạt động trên GPU Ada (RTX 40) và Blackwell (RTX 50) có phần cứng Optical Flow."
+            return "仅适用于配备硬件光流加速器的 Ada（RTX 40）和 Blackwell（RTX 50）。"
         case "nvk-hwrt-query":
-            return "Dùng nhân TTU phần cứng trên Ada / Blackwell trong NVK (v3.4+); tự động bỏ qua an toàn trên driver cũ."
+            return "在 NVK 中使用 Ada / Blackwell 的硬件 TTU 核心（v3.4+）；旧驱动会自动安全跳过。"
         case "nvk-bar-vram":
-            return "Nên tắt (0) khi xử lý sự cố card Turing/Ampere Small-BAR 256 MB không có Resizable BAR."
+            return "没有 Resizable BAR 的 Turing/Ampere 256 MB Small-BAR 显卡排障时，建议设为 0。"
         case "maxpower-mw":
-            return "Dành cho card máy bàn Ampere / Ada / Blackwell (laptop dùng boot-arg nvrmtgp=1)."
+            return "适用于桌面 Ampere / Ada / Blackwell 显卡（笔记本使用 boot-arg nvrmtgp=1）。"
         case "event-wait":
-            return "Tinh chỉnh cho Blackwell (RTX 50), Ada, Ampere và Turing; tắt (0) giúp giảm độ trễ dispatch."
+            return "针对 Blackwell（RTX 50）、Ada、Ampere 和 Turing 调优；设为 0 可降低 dispatch 延迟。"
         case "nvk-curves":
-            return "Thiết kế cho pipeline Ray Tracing trên Ada (RTX 40) và Blackwell (RTX 50)."
+            return "专为 Ada（RTX 40）和 Blackwell（RTX 50）的光线追踪管线设计。"
         case "nvconv-tc64":
-            return "Tương thích mọi đời từ Turing SM75 đến Blackwell SM120 (<= 27.1 KB shared mem); cần driver có PR #56."
+            return "兼容 Turing SM75 至 Blackwell SM120（≤ 27.1 KB shared mem）；需要包含 PR #56 的驱动。"
         case "nvconv-mma":
-            return "Tắt (0) trên GTX 16xx / Turing dòng T (không có Tensor Core) để chạy thuần FP32 float4 ổn định."
+            return "GTX 16xx / Turing T 系列没有 Tensor Core，请设为 0，仅运行稳定的 FP32 float4。"
         case "nvconv-tf32":
-            return "Cần Tensor Core (RTX 20 / 30 / 40 / 50); tự động bỏ qua an toàn trên GTX 16xx hoặc driver chưa có PR #56."
+            return "需要 Tensor Core（RTX 20 / 30 / 40 / 50）；GTX 16xx 或未包含 PR #56 的驱动会自动安全跳过。"
         case "nvrm-noflip":
-            return "Giải pháp chính thức cho máy Turing, Small-BAR (256 MB) hoặc laptop hybrid bị chớp màn."
+            return "适用于 Turing、256 MB Small-BAR 或混合显卡笔记本闪屏问题的官方方案。"
         case "nvrm-settle":
-            return "Rất quan trọng cho dòng GTX 16 / RTX 20 (Turing) bị kẹt AppleKeyStore khi khởi động."
+            return "对启动时卡在 AppleKeyStore 的 GTX 16 / RTX 20（Turing）尤为重要。"
         case "nvrm-nopm":
-            return "Hữu ích cho PC dùng Turing / Ampere / Blackwell bị lỗi đánh thức sau khi ngủ (sleep/wake)."
+            return "适合使用 Turing / Ampere / Blackwell 且睡眠唤醒异常的台式机。"
         default:
             return note
         }
     }
 
     func optionLabel(_ d: SettingDescriptor, _ opt: EnumOption) -> String {
-        guard isVI else { return opt.label }
+        guard isZH else { return opt.label }
         switch (d.id, opt.value) {
-        case ("range", "1"): return "Đầy đủ (0–255)"
-        case ("range", "2"): return "Giới hạn (16–235)"
-        case ("local-map-sysmem", "1"): return "System RAM (An toàn)"
-        case ("local-map-sysmem", "apps"): return "Ứng dụng lên BAR1"
-        case ("local-map-sysmem", "0"): return "Tất cả lên BAR1"
-        case ("shared-vram", "0"), ("hazard", "0"), ("pretranslate", "0"): return "Tắt"
-        case ("shared-vram", "apps"), ("hazard", "apps"), ("pretranslate", "apps"): return "Chỉ ứng dụng (Khuyên dùng)"
-        case ("shared-vram", "1"), ("hazard", "1"), ("pretranslate", "1"): return "Tất cả tiến trình"
-        case ("gpu-boost", "0"): return "Tắt (Mặc định idle)"
-        case ("gpu-boost", "apps"): return "Chỉ ứng dụng (Khuyên dùng)"
-        case ("gpu-boost", "1"): return "Theo đợt (Burst)"
-        case ("gpu-boost", "hold"): return "Giữ xung tối đa (Hold)"
-        case ("nvconv-tf32", "0"): return "FP32 chặt (Mặc định)"
-        case ("nvconv-tf32", "1"): return "TF32 Chính xác cao (1)"
-        case ("nvconv-tf32", "2"): return "TF32 Cân bằng (2)"
-        case ("nvconv-tf32", "3"): return "TF32 Nhanh nhất · Max ML (3)"
+        case ("range", "1"): return "完整（0–255）"
+        case ("range", "2"): return "有限（16–235）"
+        case ("local-map-sysmem", "1"): return "系统内存（安全）"
+        case ("local-map-sysmem", "apps"): return "应用使用 BAR1"
+        case ("local-map-sysmem", "0"): return "全部使用 BAR1"
+        case ("shared-vram", "0"), ("hazard", "0"), ("pretranslate", "0"): return "关闭"
+        case ("shared-vram", "apps"), ("hazard", "apps"), ("pretranslate", "apps"): return "仅应用（推荐）"
+        case ("shared-vram", "1"), ("hazard", "1"), ("pretranslate", "1"): return "所有进程"
+        case ("gpu-boost", "0"): return "关闭（默认空闲）"
+        case ("gpu-boost", "apps"): return "仅应用（推荐）"
+        case ("gpu-boost", "1"): return "突发（Burst）"
+        case ("gpu-boost", "hold"): return "保持最高频率（Hold）"
+        case ("nvconv-tf32", "0"): return "严格 FP32（默认）"
+        case ("nvconv-tf32", "1"): return "TF32 高精度（1）"
+        case ("nvconv-tf32", "2"): return "TF32 均衡（2）"
+        case ("nvconv-tf32", "3"): return "TF32 最快 · Max ML（3）"
         default: return opt.label
         }
     }
 
     func defaultDesc(_ d: SettingDescriptor) -> String {
-        guard isVI else { return d.defaultDescription }
+        guard isZH else { return d.defaultDescription }
         switch d.defaultDescription {
-        case "Driver Default": return "Mặc định"
-        case "Auto": return "Tự động"
-        case "Off": return "Tắt"
-        case "On": return "Bật"
-        case "System RAM": return "System RAM"
-        case "Unlimited": return "Không giới hạn"
-        case "Primary (0)": return "GPU chính (0)"
-        case "None": return "Trống"
-        case "Auto (1/3 RAM)": return "Tự động (1/3 RAM)"
-        case "EDID Preferred": return "Theo EDID màn hình"
-        case "Burst": return "Theo đợt (Burst)"
-        case "Auto (On if installed)": return "Tự động (Bật nếu có NGX)"
-        case "Firmware Default": return "Theo BIOS/Firmware"
+        case "Driver Default": return "驱动默认"
+        case "Auto": return "自动"
+        case "Off": return "关闭"
+        case "On": return "开启"
+        case "System RAM": return "系统内存"
+        case "Unlimited": return "不限制"
+        case "Primary (0)": return "主 GPU（0）"
+        case "None": return "空"
+        case "Auto (1/3 RAM)": return "自动（1/3 内存）"
+        case "EDID Preferred": return "显示器 EDID 首选"
+        case "Burst": return "突发（Burst）"
+        case "Auto (On if installed)": return "自动（已安装 NGX 时开启）"
+        case "Firmware Default": return "BIOS/固件默认"
         default: return d.defaultDescription
         }
     }

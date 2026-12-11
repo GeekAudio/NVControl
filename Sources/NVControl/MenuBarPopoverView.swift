@@ -37,7 +37,7 @@ struct MenuBarPopoverView: View {
                 let temp = viewModel.smi.temperatureC ?? 0
                 let tempTint: Color = temp >= 88 ? NVTheme.danger : (temp >= 78 ? NVTheme.warning : NVTheme.accent)
                 RadialGaugeView(
-                    title: l.t("Nhiệt độ", "Temp"),
+                    title: l.t("温度", "Temp"),
                     valueText: viewModel.smi.temperatureC.map { String(format: "%.0f°", $0) } ?? "—",
                     unitText: "°C",
                     subText: viewModel.smi.powerW.map { String(format: "%.1f W", $0) }
@@ -51,7 +51,7 @@ struct MenuBarPopoverView: View {
 
                 let util = Double(viewModel.smi.gpuUtilPct ?? 0)
                 RadialGaugeView(
-                    title: l.t("Tải GPU", "GPU Load"),
+                    title: l.t("GPU 负载", "GPU Load"),
                     valueText: viewModel.smi.gpuUtilPct.map { "\($0)" } ?? "—",
                     unitText: "%",
                     subText: viewModel.smi.graphicsClockMHz.map { "\($0) MHz" }
@@ -69,14 +69,14 @@ struct MenuBarPopoverView: View {
             VStack(spacing: 8) {
                 let wiredCap = max(viewModel.kernel.capWiredMiB, 1024)
                 CapacityMeterBar(
-                    title: l.t("RAM Wired NVRM", "NVRM Wired RAM"),
+                    title: l.t("NVRM Wired 内存", "NVRM Wired RAM"),
                     valueLabel: String(format: "%.0f / %.0f MiB", viewModel.kernel.wiredMiB, wiredCap),
                     fraction: viewModel.kernel.wiredMiB / wiredCap,
                     peakFraction: viewModel.kernel.peakWiredMiB / wiredCap,
                     tint: NVTheme.accent
                 )
                 HStack {
-                    Text(l.t("Swap hệ thống", "System Swap"))
+                    Text(l.t("系统交换空间", "System Swap"))
                         .font(.system(size: 11))
                         .foregroundStyle(NVTheme.textSecondary)
                     Spacer()
@@ -90,7 +90,7 @@ struct MenuBarPopoverView: View {
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(l.t("Cấu hình nhanh", "Quick Presets"))
+                Text(l.t("快速配置", "Quick Presets"))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(NVTheme.textSecondary)
                 HStack(spacing: 6) {
@@ -124,7 +124,7 @@ struct MenuBarPopoverView: View {
 
             HStack {
                 Button(action: onOpenMain) {
-                    Text(l.t("Mở bảng điều khiển…", "Open NVControl…"))
+                    Text(l.t("打开控制面板…", "Open NVControl…"))
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
@@ -133,7 +133,7 @@ struct MenuBarPopoverView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
-                Button(l.t("Thoát", "Quit"), action: onQuit)
+                Button(l.t("退出", "Quit"), action: onQuit)
                     .buttonStyle(.plain)
                     .font(.system(size: 12))
                     .foregroundStyle(NVTheme.textSecondary)
@@ -147,9 +147,9 @@ struct MenuBarPopoverView: View {
 
     private func shortPresetLabel(_ preset: PerformancePreset) -> String {
         switch preset.id {
-        case "balanced-apps": return l.t("Cân bằng", "Balanced")
-        case "max-gaming": return l.t("Chơi game", "Gaming")
-        case "low-latency": return l.t("Độ trễ thấp", "Low Lag")
+        case "balanced-apps": return l.t("均衡", "Balanced")
+        case "max-gaming": return l.t("游戏", "Gaming")
+        case "low-latency": return l.t("低延迟", "Low Lag")
         default: return l.presetName(preset)
         }
     }

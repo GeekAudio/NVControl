@@ -23,15 +23,15 @@ struct DisplayView: View {
                 connectedDisplaysSection
                 liveColorToneCard
 
-                ProGroupCard(title: l.t("HDR & Tần số quét (Boot-args · Cần khởi động lại)", "HDR & Refresh Rate (Boot-args · Reboot Required)"), icon: "sparkles.tv") {
+                ProGroupCard(title: l.t("HDR 与刷新率（Boot-args · 需要重启）", "HDR & Refresh Rate (Boot-args · Reboot Required)"), icon: "sparkles.tv") {
                     settingsList(hdrSettings)
                 }
 
-                ProGroupCard(title: l.t("Tín hiệu & Không gian màu (Boot-args · Cần khởi động lại)", "Color Output Signal (Boot-args · Reboot Required)"), icon: "paintpalette") {
+                ProGroupCard(title: l.t("色彩信号（Boot-args · 需要重启）", "Color Output Signal (Boot-args · Reboot Required)"), icon: "paintpalette") {
                     settingsList(colorSettings)
                 }
 
-                ProGroupCard(title: l.t("Độ phân giải, HiDPI & Laptop (Boot-args · Cần khởi động lại)", "Scaling, HiDPI & Laptop Panel (Boot-args · Reboot Required)"), icon: "aspectratio") {
+                ProGroupCard(title: l.t("分辨率、HiDPI 与笔记本屏幕（Boot-args · 需要重启）", "Scaling, HiDPI & Laptop Panel (Boot-args · Reboot Required)"), icon: "aspectratio") {
                     settingsList(scalingSettings)
                 }
             }
@@ -67,9 +67,9 @@ struct DisplayView: View {
                                     Text(d.name)
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .foregroundStyle(NVTheme.textPrimary)
-                                    StatusPill(text: l.t("Đổi ngay · Không reboot", "Live · No Reboot"), tone: .positive)
+                                    StatusPill(text: l.t("立即生效 · 无需重启", "Live · No Reboot"), tone: .positive)
                                 }
-                                Text("\(d.pixelWidth) × \(d.pixelHeight) px  ·  \(l.t("Hiển thị", "Looks like")) \(d.logicalResolution)")
+                                Text("\(d.pixelWidth) × \(d.pixelHeight) px  ·  \(l.t("显示为", "Looks like")) \(d.logicalResolution)")
                                     .font(.system(size: 11))
                                     .foregroundStyle(NVTheme.textSecondary)
                             }
@@ -106,7 +106,7 @@ struct DisplayView: View {
 
                             HStack(spacing: 12) {
                                 HStack(spacing: 6) {
-                                    Text(l.t("Độ phân giải:", "Resolution:"))
+                                    Text(l.t("分辨率：", "Resolution:"))
                                         .font(.system(size: 11.5))
                                         .foregroundStyle(NVTheme.textSecondary)
                                     Picker("", selection: Binding(
@@ -133,7 +133,7 @@ struct DisplayView: View {
 
                                 if ratesForCurrent.count > 1 {
                                     HStack(spacing: 4) {
-                                        Text(l.t("Tần số quét:", "Refresh:"))
+                                        Text(l.t("刷新率：", "Refresh:"))
                                             .font(.system(size: 11.5))
                                             .foregroundStyle(NVTheme.textSecondary)
                                         ForEach(ratesForCurrent) { rm in
@@ -174,12 +174,12 @@ struct DisplayView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
-                            Text(l.t("Gamma, Độ tương phản & Nhiệt màu trực tiếp", "Live Gamma, Contrast & Color Temperature"))
+                            Text(l.t("实时 Gamma、对比度与色温", "Live Gamma, Contrast & Color Temperature"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(NVTheme.textPrimary)
-                            StatusPill(text: l.t("Áp dụng ngay · Không reboot", "Instant · No Reboot"), tone: .positive)
+                            StatusPill(text: l.t("立即生效 · 无需重启", "Instant · No Reboot"), tone: .positive)
                         }
-                        Text(l.t("Chỉnh trực tiếp bảng LUT phần cứng màn hình theo thời gian thực (không cần mật khẩu, không cần khởi động lại).", "Adjusts hardware display LUT in real time (no password, no reboot required)."))
+                        Text(l.t("实时调整显示器硬件 LUT（无需密码，也无需重启）。", "Adjusts hardware display LUT in real time (no password, no reboot required)."))
                             .font(.system(size: 11.5))
                             .foregroundStyle(NVTheme.textSecondary)
                     }
@@ -187,7 +187,7 @@ struct DisplayView: View {
                     Button {
                         viewModel.resetLiveColorTone()
                     } label: {
-                        Text(l.t("Khôi phục mặc định", "Reset"))
+                        Text(l.t("恢复默认", "Reset"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(NVTheme.textPrimary)
                             .padding(.horizontal, 10)
@@ -215,7 +215,7 @@ struct DisplayView: View {
                     )
 
                     toneSlider(
-                        label: l.t("Tương phản", "Contrast"),
+                        label: l.t("对比度", "Contrast"),
                         valueText: "\(Int((viewModel.liveColorTone.contrast * 100).rounded()))%",
                         value: Binding(
                             get: { viewModel.liveColorTone.contrast },
@@ -229,12 +229,12 @@ struct DisplayView: View {
                     )
 
                     toneSlider(
-                        label: l.t("Nhiệt màu", "Warmth"),
+                        label: l.t("色温", "Warmth"),
                         valueText: viewModel.liveColorTone.warmth == 0
-                            ? l.t("Trung tính", "Neutral")
+                            ? l.t("中性", "Neutral")
                             : (viewModel.liveColorTone.warmth > 0
-                               ? l.t("Ấm +\(Int((viewModel.liveColorTone.warmth * 100).rounded()))", "Warm +\(Int((viewModel.liveColorTone.warmth * 100).rounded()))")
-                               : l.t("Lạnh \(Int((viewModel.liveColorTone.warmth * 100).rounded()))", "Cool \(Int((viewModel.liveColorTone.warmth * 100).rounded()))")),
+                               ? l.t("暖 +\(Int((viewModel.liveColorTone.warmth * 100).rounded()))", "Warm +\(Int((viewModel.liveColorTone.warmth * 100).rounded()))")
+                               : l.t("冷 \(Int((viewModel.liveColorTone.warmth * 100).rounded()))", "Cool \(Int((viewModel.liveColorTone.warmth * 100).rounded()))")),
                         value: Binding(
                             get: { viewModel.liveColorTone.warmth },
                             set: { v in
@@ -323,9 +323,9 @@ struct ProSettingRow: View {
         case .toggle:
             ProPillSelector(
                 options: [
-                    ("__default__", l.t("Mặc định", "Auto")),
-                    ("0", l.t("Tắt", "Off")),
-                    ("1", l.t("Bật", "On"))
+                    ("__default__", l.t("自动", "Auto")),
+                    ("0", l.t("关闭", "Off")),
+                    ("1", l.t("开启", "On"))
                 ],
                 selection: Binding(
                     get: { currentValue ?? "__default__" },
@@ -337,16 +337,16 @@ struct ProSettingRow: View {
             if options.count <= 3 {
                 let items: [(id: String, label: String)] = options.map { opt in
                     let short: String
-                    if opt.value == "apps" { short = l.t("Ứng dụng", "Apps") }
-                    else if opt.value == "0" && (descriptor.id == "shared-vram" || descriptor.id == "hazard" || descriptor.id == "pretranslate") { short = l.t("Tắt", "Off") }
+                    if opt.value == "apps" { short = l.t("应用", "Apps") }
+                    else if opt.value == "0" && (descriptor.id == "shared-vram" || descriptor.id == "hazard" || descriptor.id == "pretranslate") { short = l.t("关闭", "Off") }
                     else if opt.value == "1" && descriptor.id == "local-map-sysmem" { short = "RAM" }
-                    else if opt.value == "0" && descriptor.id == "local-map-sysmem" { short = l.t("Tất cả", "All") }
-                    else if opt.value == "1" && (descriptor.id == "shared-vram" || descriptor.id == "hazard" || descriptor.id == "pretranslate") { short = l.t("Tất cả", "All") }
+                    else if opt.value == "0" && descriptor.id == "local-map-sysmem" { short = l.t("全部", "All") }
+                    else if opt.value == "1" && (descriptor.id == "shared-vram" || descriptor.id == "hazard" || descriptor.id == "pretranslate") { short = l.t("全部", "All") }
                     else { short = l.optionLabel(descriptor, opt) }
                     return (opt.value, short)
                 }
                 ProPillSelector(
-                    options: [("__default__", l.t("Mặc định", "Auto"))] + items,
+                    options: [("__default__", l.t("自动", "Auto"))] + items,
                     selection: Binding(
                         get: { currentValue ?? "__default__" },
                         set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
@@ -357,7 +357,7 @@ struct ProSettingRow: View {
                     get: { currentValue ?? "__default__" },
                     set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
                 )) {
-                    Text(l.t("Mặc định (\(l.defaultDesc(descriptor)))", "Default (\(l.defaultDesc(descriptor)))")).tag("__default__")
+                    Text(l.t("默认（\(l.defaultDesc(descriptor))）", "Default (\(l.defaultDesc(descriptor)))")).tag("__default__")
                     ForEach(options) { opt in
                         Text(l.optionLabel(descriptor, opt)).tag(opt.value)
                     }
@@ -389,7 +389,7 @@ struct ProSettingRow: View {
                             .foregroundStyle(NVTheme.textSecondary)
                     }
                     .buttonStyle(.plain)
-                    .help(l.t("Về mặc định", "Reset to default"))
+                    .help(l.t("恢复默认", "Reset to default"))
                 } else {
                     Text(l.defaultDesc(descriptor))
                         .font(.system(size: 11.5))
@@ -410,7 +410,7 @@ struct ProSettingRow: View {
                         }
                         viewModel.setValue("\(initial)", for: descriptor.id)
                     } label: {
-                        Text(l.t("Tùy chỉnh", "Custom"))
+                        Text(l.t("自定义", "Custom"))
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(NVTheme.textPrimary)
                             .padding(.horizontal, 10)

@@ -4,9 +4,11 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
 APP="$DIST/NVControl.app"
-STAGE="$DIST/dmg_stage"
-BG_PNG="$DIST/dmg_background.png"
-RW_DMG="$DIST/NVControl-rw.dmg"
+DMG_WORK="$(mktemp -d "${TMPDIR:-/tmp}/NVControl-dmg.XXXXXX")"
+trap 'rm -rf "$DMG_WORK"' EXIT
+STAGE="$DMG_WORK/dmg_stage"
+BG_PNG="$DMG_WORK/dmg_background.png"
+RW_DMG="$DMG_WORK/NVControl-rw.dmg"
 
 if [ ! -d "$APP" ] || [ "${REBUILD_APP:-0}" = "1" ]; then
   bash "$ROOT/scripts/build_app.sh"
@@ -132,7 +134,7 @@ drawCenteredText(
     color: CGColor(red: 0.95, green: 0.96, blue: 0.98, alpha: 1.0)
 )
 drawCenteredText(
-    "Kéo vào Applications để cài đặt  ·  Drag into Applications to install",
+    "拖入 Applications 安装  ·  Drag into Applications to install",
     y: 604,
     size: 22,
     weight: nil,
@@ -154,7 +156,9 @@ SWIFT
 
 echo "[2/4] Staging NVControl.app + /Applications symlink..."
 mkdir -p "$STAGE/.background"
-ditto "$APP" "$STAGE/NVControl.app"
+ditto --norsrc --noextattr "$APP" "$STAGE/NVControl.app"
+xattr -cr "$STAGE/NVControl.app"
+codesign --verify --deep --strict "$STAGE/NVControl.app"
 ln -s /Applications "$STAGE/Applications"
 cp "$BG_PNG" "$STAGE/.background/background.png"
 if [ -f "$APP/Contents/Resources/AppIcon.icns" ]; then

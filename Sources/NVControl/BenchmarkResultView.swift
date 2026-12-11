@@ -58,12 +58,12 @@ struct BenchmarkRunReport: Codable, Sendable {
 
 struct BenchmarkResultView: View {
     let report: BenchmarkRunReport
-    let isVietnamese: Bool
+    let isChinese: Bool
     let onCompareAlternate: () -> Void
     let onRunStressTest: () -> Void
     let onClose: () -> Void
 
-    private func t(_ vi: String, _ en: String) -> String { isVietnamese ? vi : en }
+    private func t(_ zh: String, _ en: String) -> String { isChinese ? zh : en }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -93,8 +93,8 @@ struct BenchmarkResultView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(report.isStressTest
-                         ? t("KẾT QUẢ STRESS TEST 20 VÒNG", "20-LOOP STRESS TEST RESULT")
-                         : t("KẾT QUẢ BENCHMARK ĐỒ HỌA", "GRAPHICS BENCHMARK RESULT"))
+                         ? t("20 轮压力测试结果", "20-LOOP STRESS TEST RESULT")
+                         : t("图形基准测试结果", "GRAPHICS BENCHMARK RESULT"))
                         .font(.system(size: 11, weight: .bold))
                         .tracking(1.0)
                         .foregroundStyle(Color(red: 0.463, green: 0.725, blue: 0.0))
@@ -129,7 +129,7 @@ struct BenchmarkResultView: View {
                         .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(ratio >= 1.0 ? Color(red: 0.463, green: 0.725, blue: 0.0) : Color.white.opacity(0.65))
                 } else {
-                    Text(t("ĐIỂM ĐỒ HỌA (GRAPHICS SCORE)", "GRAPHICS SCORE"))
+                    Text(t("图形分数（GRAPHICS SCORE）", "GRAPHICS SCORE"))
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(0.6)
                         .foregroundStyle(Color.white.opacity(0.52))
@@ -151,15 +151,15 @@ struct BenchmarkResultView: View {
                 .foregroundStyle(tint)
             VStack(alignment: .leading, spacing: 2) {
                 Text(passed
-                     ? t(String(format: "ĐẠT CHUẨN ỔN ĐỊNH — %.1f%% (Ngưỡng 3DMark ≥ 97.0%%)", stabilityPct),
+                     ? t(String(format: "已通过稳定性标准 — %.1f%%（3DMark 阈值 ≥ 97.0%%）", stabilityPct),
                          String(format: "PASSED — %.1f%% Frame Rate Stability (Threshold ≥ 97.0%%)", stabilityPct))
-                     : t(String(format: "CHƯA ĐẠT — %.1f%% (Phát hiện giảm xung nhiệt/điện < 97.0%%)", stabilityPct),
+                     : t(String(format: "未通过 — %.1f%%（检测到温度/功耗降频，低于 97.0%%）", stabilityPct),
                          String(format: "NOT PASSED — %.1f%% Stability (Thermal/Power Throttling < 97.0%%)", stabilityPct)))
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(.white)
                 let best = report.stressBestLoopFps ?? report.avgFps
                 let worst = report.stressWorstLoopFps ?? report.avgFps
-                Text(String(format: t("Đã chạy %d/%d vòng  ·  Vòng nhanh nhất: %.1f FPS  ·  Vòng chậm nhất: %.1f FPS",
+                Text(String(format: t("已完成 %d/%d 轮  ·  最快：%.1f FPS  ·  最慢：%.1f FPS",
                                       "Completed %d/%d loops  ·  Best Loop: %.1f FPS  ·  Worst Loop: %.1f FPS"),
                             report.stressLoopsCompleted, report.stressLoopsTarget, best, worst))
                     .font(.system(size: 11).monospacedDigit())
@@ -178,28 +178,28 @@ struct BenchmarkResultView: View {
     private var kpiGrid: some View {
         HStack(spacing: 10) {
             kpiTile(
-                title: t("TỐC ĐỘ KHUNG HÌNH", "FRAME RATE"),
+                title: t("帧率", "FRAME RATE"),
                 primary: String(format: "%.1f FPS", report.avgFps),
                 sub: String(format: "1%% Low: %.1f  ·  0.1%%: %.1f", report.onePercentLowFps, report.zeroPointOnePercentLowFps)
             )
             kpiTile(
-                title: t("ĐỘ TRỄ & DÒ TIA", "FRAME TIME & RT"),
+                title: t("帧时间与光线追踪", "FRAME TIME & RT"),
                 primary: String(format: "%.1f MRays/s", report.peakMrays),
-                sub: String(format: t("TB %.2f ms  ·  Đỉnh %.0f FPS", "Avg %.2f ms  ·  Peak %.0f FPS"), report.avgFrameMs, report.peakFps)
+                sub: String(format: t("平均 %.2f ms  ·  峰值 %.0f FPS", "Avg %.2f ms  ·  Peak %.0f FPS"), report.avgFrameMs, report.peakFps)
             )
             kpiTile(
-                title: t("NHIỆT ĐỘ & XUNG GPU", "TEMP & BOOST CLOCK"),
+                title: t("温度与 GPU 升频", "TEMP & BOOST CLOCK"),
                 primary: report.peakTempC.map { String(format: "%.0f °C", $0) } ?? "—",
-                sub: report.peakClockMHz.map { String(format: t("Đỉnh %d MHz  ·  TB %d MHz", "Peak %d MHz  ·  Avg %d MHz"), $0, report.avgClockMHz ?? $0) }
+                sub: report.peakClockMHz.map { String(format: t("峰值 %d MHz  ·  平均 %d MHz", "Peak %d MHz  ·  Avg %d MHz"), $0, report.avgClockMHz ?? $0) }
                     ?? (report.peakTempC != nil
-                        ? t("Cảm biến IOKit NVAccel", "IOKit NVAccel sensor")
-                        : t("Không có cảm biến GPU", "GPU sensor unavailable"))
+                        ? t("IOKit NVAccel 传感器", "IOKit NVAccel sensor")
+                        : t("GPU 传感器不可用", "GPU sensor unavailable"))
             )
             kpiTile(
-                title: t("CÔNG SUẤT & TẢI GPU", "POWER & GPU LOAD"),
+                title: t("功耗与 GPU 负载", "POWER & GPU LOAD"),
                 primary: report.peakPowerW.map { String(format: "%.1f W", $0) } ?? "—",
-                sub: report.avgGpuUtilPct.map { String(format: t("Tải GPU TB: %d%%  ·  %.0fs", "Avg Load: %d%%  ·  %.0fs"), $0, report.durationSec) }
-                    ?? String(format: t("Thời lượng đo: %.1f giây", "Run duration: %.1fs"), report.durationSec)
+                sub: report.avgGpuUtilPct.map { String(format: t("平均 GPU 负载：%d%%  ·  %.0f 秒", "Avg Load: %d%%  ·  %.0fs"), $0, report.durationSec) }
+                    ?? String(format: t("测试时长：%.1f 秒", "Run duration: %.1fs"), report.durationSec)
             )
         }
     }
@@ -230,14 +230,14 @@ struct BenchmarkResultView: View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
                 telemetryChartCard(
-                    title: t("Biểu đồ FPS theo thời gian", "Frame Rate (FPS)"),
+                    title: t("帧率曲线（FPS）", "Frame Rate (FPS)"),
                     unit: "FPS",
                     values: report.telemetry.map(\.fps),
                     accent: Color(red: 0.463, green: 0.725, blue: 0.0),
                     minFloor: 0
                 )
                 telemetryChartCard(
-                    title: t("Nhiệt độ GPU (°C)", "GPU Temperature (°C)"),
+                    title: t("GPU 温度（°C）", "GPU Temperature (°C)"),
                     unit: "°C",
                     values: report.telemetry.compactMap(\.tempC),
                     accent: Color(red: 0.94, green: 0.54, blue: 0.18),
@@ -246,14 +246,14 @@ struct BenchmarkResultView: View {
             }
             HStack(spacing: 10) {
                 telemetryChartCard(
-                    title: t("Xung nhịp nhân GPU (MHz)", "GPU Graphics Clock (MHz)"),
+                    title: t("GPU 图形频率（MHz）", "GPU Graphics Clock (MHz)"),
                     unit: "MHz",
                     values: report.telemetry.compactMap { $0.clockMHz.map(Double.init) },
                     accent: Color(red: 0.25, green: 0.78, blue: 0.96),
                     minFloor: 0
                 )
                 telemetryChartCard(
-                    title: t("Công suất tiêu thụ (W)", "GPU Power Draw (W)"),
+                    title: t("GPU 功耗（W）", "GPU Power Draw (W)"),
                     unit: "W",
                     values: report.telemetry.compactMap(\.powerW),
                     accent: Color.white.opacity(0.82),
@@ -344,7 +344,7 @@ struct BenchmarkResultView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.system(size: 11))
-                    Text(t("Xuất kết quả (.json)", "Export Result (.json)"))
+                    Text(t("导出结果（.json）", "Export Result (.json)"))
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundStyle(.white)
@@ -360,7 +360,7 @@ struct BenchmarkResultView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "flame")
                         .font(.system(size: 11))
-                    Text(t("Stress Test (20 vòng)", "Stress Test (20 Loops)"))
+                    Text(t("压力测试（20 轮）", "Stress Test (20 Loops)"))
                         .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundStyle(.white)
@@ -376,8 +376,8 @@ struct BenchmarkResultView: View {
                 onCompareAlternate()
             } label: {
                 Text(report.isNativeRT
-                     ? t("Đo tiếp RT + DLSS 4 để so sánh", "Compare with RT + DLSS 4")
-                     : t("Đo tiếp RT Gốc (Native) để so sánh", "Compare with Native RT"))
+                     ? t("继续测试 RT + DLSS 4 进行对比", "Compare with RT + DLSS 4")
+                     : t("继续测试原生 RT 进行对比", "Compare with Native RT"))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
@@ -389,7 +389,7 @@ struct BenchmarkResultView: View {
             Button {
                 onClose()
             } label: {
-                Text(t("Đóng", "Close"))
+                Text(t("关闭", "Close"))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.85))
                     .padding(.horizontal, 14)

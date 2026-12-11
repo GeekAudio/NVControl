@@ -3,10 +3,10 @@ import Darwin
 import NVControlCore
 import SwiftUI
 
-private let kReopenNotificationName = Notification.Name("io.github.xnpty.NVControl.reopenMainWindow")
-private let kFocusWindowChildNotificationName = Notification.Name("io.github.xnpty.NVControl.focusWindowChild")
-private let kQuitAllNotificationName = Notification.Name("io.github.xnpty.NVControl.quitAll")
-private let kPrefsChangedNotificationName = Notification.Name("io.github.xnpty.NVControl.prefsChanged")
+private let kReopenNotificationName = Notification.Name("io.github.geekaudio.NVControl.reopenMainWindow")
+private let kFocusWindowChildNotificationName = Notification.Name("io.github.geekaudio.NVControl.focusWindowChild")
+private let kQuitAllNotificationName = Notification.Name("io.github.geekaudio.NVControl.quitAll")
+private let kPrefsChangedNotificationName = Notification.Name("io.github.geekaudio.NVControl.prefsChanged")
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
@@ -24,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var statusMenu: NSMenu?
     private var agentPollTask: Task<Void, Never>?
     private var agentSmiPath: String?
-    private var agentLanguage: AppLanguage = .vi
+    private var agentLanguage: AppLanguage = .zh
     private var agentMenuBarMode: MenuBarDisplayMode = .tempAndUtil
     private var agentPollMode: TelemetryPollMode = .balanced
     private var agentSmi = SmiSnapshot()
@@ -62,7 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let langIdx = CommandLine.arguments.firstIndex(of: "--lang")
             let langCode = langIdx.flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
             Task { @MainActor in
-                await self.runHeadlessUICapture(outputDir: outDir, language: (langCode == "vi") ? .vi : .en)
+                await self.runHeadlessUICapture(outputDir: outDir, language: AppLanguage(rawValue: langCode ?? "") ?? .zh)
                 exit(0)
             }
             return
@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             let langIdx = CommandLine.arguments.firstIndex(of: "--lang")
             let langCode = langIdx.flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
-            let isVI = (langCode ?? "vi") != "en"
+            let isZH = (langCode ?? "zh") != "en"
             let controller = GPUDemoWindowController()
             standaloneDemo = controller
 
@@ -93,14 +93,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 exit(ok ? 0 : 1)
             }
 
-            controller.present(mode: mode, isVietnamese: isVI)
+            controller.present(mode: mode, isChinese: isZH)
             return
         }
 
         if isUIWindowProcess {
             // Isolated UI window process: loads SwiftUI + Metal ONLY while the control window is open.
             // Closing the window exits this process so macOS reclaims 100% of Metal/NVK/SwiftUI RAM!
-            if !acquireLock(filename: "io.github.xnpty.NVControl.ui.lock") {
+            if !acquireLock(filename: "io.github.geekaudio.NVControl.ui.lock") {
                 DistributedNotificationCenter.default().postNotificationName(
                     kFocusWindowChildNotificationName,
                     object: nil,
@@ -131,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
 
         // Default process: ultra-lightweight Zero-Metal / Zero-SwiftUI Menu Bar Agent.
-        if !acquireLock(filename: "io.github.xnpty.NVControl.main.lock") {
+        if !acquireLock(filename: "io.github.geekaudio.NVControl.main.lock") {
             DistributedNotificationCenter.default().postNotificationName(
                 kReopenNotificationName,
                 object: nil,
@@ -241,8 +241,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        let closeTitle = (UserDefaults.standard.string(forKey: "NVControl.language") == "en") ? "Close Window" : "Đóng cửa sổ (Thu gọn Menu Bar)"
-        let quitTitle = (UserDefaults.standard.string(forKey: "NVControl.language") == "en") ? "Quit NVControl Completely" : "Thoát hoàn toàn NVControl"
+        let closeTitle = (UserDefaults.standard.string(forKey: "NVControl.language") == "en") ? "Close Window" : "关闭窗口（收起到菜单栏）"
+        let quitTitle = (UserDefaults.standard.string(forKey: "NVControl.language") == "en") ? "Quit NVControl Completely" : "完全退出 NVControl"
 
         let closeItem = NSMenuItem(title: closeTitle, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(closeItem)
@@ -302,7 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let rawLang = ud.string(forKey: "NVControl.language"), let parsed = AppLanguage(rawValue: rawLang) {
             agentLanguage = parsed
         } else {
-            agentLanguage = .vi
+            agentLanguage = .zh
         }
         if let rawMenu = ud.string(forKey: "NVControl.menuBarMode"), let parsed = MenuBarDisplayMode(rawValue: rawMenu) {
             agentMenuBarMode = parsed
@@ -438,9 +438,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         agentReadFastTelemetry()
         updateAgentStatusTitle()
 
-        let isVI = (agentLanguage == .vi)
+        let isZH = (agentLanguage == .zh)
         let titleItem = NSMenuItem(
-            title: isVI ? "NVControl · Giám sát GPU" : "NVControl · GPU Monitor",
+            title: isZH ? "NVControl · GPU 监控" : "NVControl · GPU Monitor",
             action: nil,
             keyEquivalent: ""
         )
@@ -458,7 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             metrics.append("GPU \(u)%")
         }
         let metricsLine = metrics.isEmpty
-            ? (isVI ? "Telemetry đang chờ tín hiệu GPU" : "Waiting for GPU telemetry")
+            ? (isZH ? "正在等待 GPU 遥测信号" : "Waiting for GPU telemetry")
             : metrics.joined(separator: "  ·  ")
         let mItem = NSMenuItem(title: metricsLine, action: nil, keyEquivalent: "")
         mItem.isEnabled = false
@@ -474,7 +474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         if FileManager.default.fileExists(atPath: NullMothGameModeStatus.activeMarkerPath) {
             let gmItem = NSMenuItem(
-                title: isVI ? "NullMoth Game Mode: Đang hoạt động" : "NullMoth Game Mode: Active",
+                title: isZH ? "NullMoth Game Mode：运行中" : "NullMoth Game Mode: Active",
                 action: nil,
                 keyEquivalent: ""
             )
@@ -485,7 +485,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(.separator())
 
         let openItem = NSMenuItem(
-            title: isVI ? "Mở bảng điều khiển NVControl…" : "Open NVControl…",
+            title: isZH ? "打开 NVControl…" : "Open NVControl…",
             action: #selector(menuOpenMainWindow(_:)),
             keyEquivalent: "o"
         )
@@ -493,7 +493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(openItem)
 
         let dlssItem = NSMenuItem(
-            title: isVI ? "Test DLSS 4 (Port Atrium RTX)" : "Test DLSS 4 (Port Atrium RTX)",
+            title: isZH ? "测试 DLSS 4（Port Atrium RTX）" : "Test DLSS 4 (Port Atrium RTX)",
             action: #selector(menuRunDlssDemo(_:)),
             keyEquivalent: ""
         )
@@ -501,7 +501,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(dlssItem)
 
         let rtItem = NSMenuItem(
-            title: isVI ? "Test Ray Tracing (BVH)" : "Test Ray Tracing (BVH)",
+            title: isZH ? "测试光线追踪（BVH）" : "Test Ray Tracing (BVH)",
             action: #selector(menuRunRtDemo(_:)),
             keyEquivalent: ""
         )
@@ -511,7 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: isVI ? "Thoát NVControl" : "Quit NVControl",
+            title: isZH ? "退出 NVControl" : "Quit NVControl",
             action: #selector(menuQuitAll(_:)),
             keyEquivalent: "q"
         )
@@ -709,7 +709,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let tabs: [(SidebarTab, String)] = [
             (.dashboard, "overview.png"),
             (.performance, "performance.png"),
-            (.display, "display.png")
+            (.display, "display.png"),
+            (.programs, "programs.png"),
+            (.system, "system.png")
         ]
         for (tab, filename) in tabs {
             viewModel.selectedTab = tab
