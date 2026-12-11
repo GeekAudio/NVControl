@@ -174,7 +174,7 @@ struct DisplayView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 8) {
-                            Text(l.t("实时 Gamma、对比度与色温", "Live Gamma, Contrast & Color Temperature"))
+                            Text(l.t("实时伽马、对比度与色温", "Live Gamma, Contrast & Color Temperature"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(NVTheme.textPrimary)
                             StatusPill(text: l.t("立即生效 · 无需重启", "Instant · No Reboot"), tone: .positive)
@@ -321,17 +321,30 @@ struct ProSettingRow: View {
     private var controlView: some View {
         switch descriptor.kind {
         case .toggle:
-            ProPillSelector(
-                options: [
-                    ("__default__", l.t("自动", "Auto")),
-                    ("0", l.t("关闭", "Off")),
-                    ("1", l.t("开启", "On"))
-                ],
-                selection: Binding(
-                    get: { currentValue ?? "__default__" },
-                    set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
+            if descriptor.storage == .bootArg || descriptor.storage == .bootArgFlag {
+                ProPillSelector(
+                    options: [
+                        ("__off__", l.t("关闭", "Off")),
+                        ("1", l.t("开启", "On"))
+                    ],
+                    selection: Binding(
+                        get: { currentValue == "1" ? "1" : "__off__" },
+                        set: { viewModel.setValue($0 == "1" ? "1" : nil, for: descriptor.id) }
+                    )
                 )
-            )
+            } else {
+                ProPillSelector(
+                    options: [
+                        ("__default__", l.t("自动", "Auto")),
+                        ("0", l.t("关闭", "Off")),
+                        ("1", l.t("开启", "On"))
+                    ],
+                    selection: Binding(
+                        get: { currentValue ?? "__default__" },
+                        set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
+                    )
+                )
+            }
 
         case let .choice(options):
             if options.count <= 3 {

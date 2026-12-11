@@ -39,11 +39,12 @@
 - **语言**：简体中文 / English，可在侧边栏即时切换，无需重启。
 - **定位**：原生 SwiftUI + AppKit + MetalFX，无 Electron；适用于 GTX 16、RTX 20/30/40/50 与对应专业卡。
 - **功能**：实时遥测、菜单栏监控、显示与色彩控制、VRAM/BAR1/驱动参数调优、按应用限帧、DLSS 4、硬件光线追踪与 20 轮热稳定性压力测试。
+- **上游 v2.0**：S3 唤醒恢复、匹配的 Kext 下载与校验、ACPI eDP MUX 识别、Turing Zink 默认设置和 macOS 界面流畅度控制。
 - **安全**：写入前自动备份，支持回滚、配置导入/导出和脱敏诊断报告。
 
 ### 安装
 
-1. 从 [Releases](https://github.com/GeekAudio/NVControl/releases/latest) 下载 `NVControl-v1.7.0-macos-x86_64.dmg`。
+1. 从 [Releases](https://github.com/GeekAudio/NVControl/releases/latest) 下载 `NVControl-v2.0.1-macos-x86_64.dmg`。
 2. 打开 DMG，将 **NVControl** 拖入 **Applications**。
 3. 启动后可在侧边栏切换“中文 / EN”；建议先在“系统”页确认驱动、Kext 与备份状态。
 
@@ -180,25 +181,14 @@ bash scripts/build_dmg.sh
 
 ## Quick Install
 
-1. **Drag-and-Drop `.dmg` (Recommended):**
-   Download [`NVControl-v1.7.0-macos-x86_64.dmg`](https://github.com/GeekAudio/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
-2. **Terminal One-Liner:**
-
-```bash
-curl -fL "https://github.com/GeekAudio/NVControl/releases/latest/download/NVControl-v1.7.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
-  && (pkill -x NVControl 2>/dev/null || true) \
-  && rm -rf /Applications/NVControl.app \
-  && ditto -xk /tmp/NVControl.zip /Applications/ \
-  && rm -f /tmp/NVControl.zip \
-  && open /Applications/NVControl.app
-```
+Download [`NVControl-v2.0.1-macos-x86_64.dmg`](https://github.com/GeekAudio/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**. A ZIP archive is available on the same release page.
 
 ---
 
 ## Build from Source
 
 ```bash
-# Run unit tests (26 XCTest cases)
+# Run unit tests
 swift test
 
 # Build & ad-hoc sign NVControl.app bundle into dist/NVControl.app

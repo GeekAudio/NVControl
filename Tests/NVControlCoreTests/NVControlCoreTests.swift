@@ -628,4 +628,416 @@ final class NVControlCoreTests: XCTestCase {
         status.indicatorLoaded = true
         XCTAssertTrue(status.isAnyServiceRunning)
     }
+
+    func testS3SleepSettingPmsetParserAndStatus() throws {
+        let s3Desc = try XCTUnwrap(DriverCatalog.byId["nvrm-s3-fix"])
+        XCTAssertEqual(s3Desc.key, "nvrms3fix")
+        XCTAssertEqual(s3Desc.storage, .bootArg)
+        XCTAssertEqual(try ConfigEngine.normalize(s3Desc, rawValue: "1"), "1")
+
+        let enablePlan = try ConfigEngine.buildPlan(
+            desiredValues: ["nvrm-s3-fix": "1"],
+            currentConfText: "",
+            currentBootArgs: "-v keepsyms=1"
+        )
+        let enabledArgs = try XCTUnwrap(enablePlan.newBootArgs)
+        XCTAssertTrue(enabledArgs.contains("nvrms3fix=1"))
+
+        let disablePlan = try ConfigEngine.buildPlan(
+            desiredValues: ["nvrm-s3-fix": nil],
+            currentConfText: "",
+            currentBootArgs: "-v nvrms3fix=1 keepsyms=1"
+        )
+        let disabledArgs = try XCTUnwrap(disablePlan.newBootArgs)
+        XCTAssertFalse(disabledArgs.contains("nvrms3fix=1"))
+        XCTAssertTrue(disabledArgs.contains("keepsyms=1"))
+
+        let samplePmset = """
+        System-wide power settings:
+        Currently in use:
+         standby              0
+         Sleep On Power Wake 1
+         hibernatemode        0
+         powernap             0
+         autopoweroff         0
+         proximitywake        0
+        """
+        let parsed = SystemAccess.parsePmsetOutput(samplePmset)
+        XCTAssertEqual(parsed["hibernatemode"], 0)
+        XCTAssertEqual(parsed["standby"], 0)
+        XCTAssertEqual(parsed["autopoweroff"], 0)
+        XCTAssertEqual(parsed["powernap"], 0)
+        XCTAssertEqual(parsed["proximitywake"], 0)
+
+        let muxStatus = S3SleepStatus(
+            hibernatemode: parsed["hibernatemode"],
+            standby: parsed["standby"],
+            autopoweroff: parsed["autopoweroff"],
+            powernap: parsed["powernap"],
+            gpuAcpiPath: "IOACPIPlane:/_SB/PC00/PEG1@10000/PEGP@0",
+            hasAcpiEdpMux: true,
+            hasActiveIGpu: true,
+            s3FixBootArgActive: true
+        )
+        XCTAssertTrue(muxStatus.isPmsetS3Optimized)
+        XCTAssertTrue(muxStatus.anyS3FixBootArgActive)
+        XCTAssertEqual(muxStatus.profileKind, .laptopMux)
+
+        let dgpuOnly = S3SleepStatus(
+            hibernatemode: 3,
+            standby: 1,
+            gpuAcpiPath: "IOACPIPlane:/_SB/PCI0/GPP0@10000/PEGP@0",
+            hasAcpiEdpMux: false,
+            hasActiveIGpu: false,
+            legacyLoqS3BootArgActive: true
+        )
+        XCTAssertFalse(dgpuOnly.isPmsetS3Optimized)
+        XCTAssertTrue(dgpuOnly.anyS3FixBootArgActive)
+        XCTAssertEqual(dgpuOnly.profileKind, .laptopDgpuOnly)
+
+        let desktop = S3SleepStatus(
+            gpuAcpiPath: "IOACPIPlane:/_SB/PC00/PEG0@10000/PEGP@0",
+            hasAcpiEdpMux: false,
+            hasActiveIGpu: true
+        )
+        XCTAssertEqual(desktop.profileKind, .desktopExternal)
+        XCTAssertEqual(S3SleepStatus().profileKind, .unknown)
+
+        let tmpDir = FileManager.default.temporaryDirectory
+        let patchedURL = tmpDir.appendingPathComponent("nvrm-patched-\(UUID().uuidString)")
+        let legacyURL = tmpDir.appendingPathComponent("nvrm-legacy-\(UUID().uuidString)")
+        let stockURL = tmpDir.appendingPathComponent("nvrm-stock-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: patchedURL)
+            try? FileManager.default.removeItem(at: legacyURL)
+            try? FileManager.default.removeItem(at: stockURL)
+        }
+        try Data("header\0nvrms3fix=1\0footer".utf8).write(to: patchedURL)
+        try Data("header\0nvrmloqs3=1\0footer".utf8).write(to: legacyURL)
+        try Data("header\0MXDS\0footer".utf8).write(to: stockURL)
+        XCTAssertTrue(SystemAccess.detectNvrmS3PatchBinary(at: patchedURL.path))
+        XCTAssertTrue(SystemAccess.detectNvrmS3PatchBinary(at: legacyURL.path))
+        XCTAssertFalse(SystemAccess.detectNvrmS3PatchBinary(at: stockURL.path))
+    }
+
+    func testS3KextReleaseSelectionAndSha256SumsParsing() throws {
+        let json = """
+        [
+          {
+            "tag_name": "v0.5.0-v3.4",
+            "draft": true,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.5.0-v3.4.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.5.0-v3.4/S3-eDP-Wake-Fix-0.5.0-v3.4.zip"}
+            ]
+          },
+          {
+            "tag_name": "v0.4.0-v3.4",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.4.0-v3.4.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.0-v3.4/S3-eDP-Wake-Fix-0.4.0-v3.4.zip"},
+              {"name": "S3-eDP-Wake-Fix-0.4.0-v3.4.SHA256SUMS", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.0-v3.4/S3-eDP-Wake-Fix-0.4.0-v3.4.SHA256SUMS"}
+            ]
+          },
+          {
+            "tag_name": "v0.3.0-v3.0.5",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.3.0-v3.0.5/S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip"},
+              {"name": "SHA256SUMS", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.3.0-v3.0.5/SHA256SUMS"}
+            ]
+          },
+          {
+            "tag_name": "v0.9.0-v3.9",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.9.0-v3.9.zip", "browser_download_url": "http://evil.example.com/kit.zip"}
+            ]
+          }
+        ]
+        """
+        let data = Data(json.utf8)
+
+        let v34 = try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "3.4")
+        XCTAssertEqual(v34.tagName, "v0.4.0-v3.4")
+        XCTAssertEqual(v34.zipName, "S3-eDP-Wake-Fix-0.4.0-v3.4.zip")
+        XCTAssertNotNil(v34.sha256SumsURL)
+
+        let v305 = try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "v3.0.5")
+        XCTAssertEqual(v305.tagName, "v0.3.0-v3.0.5")
+        XCTAssertNotNil(v305.sha256SumsURL)
+
+        XCTAssertThrowsError(try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "3.9")) { err in
+            XCTAssertEqual(err as? S3KextInstallError, .unsupportedDriverVersion("3.9"))
+        }
+        XCTAssertThrowsError(try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "3.40"))
+
+        let sampleFile = FileManager.default.temporaryDirectory.appendingPathComponent("s3-sha-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: sampleFile) }
+        try Data("nvcontrol-s3-test-payload".utf8).write(to: sampleFile)
+        let actualSha = try S3KextInstaller.computeSHA256(fileURL: sampleFile)
+        let sums = "\(actualSha)  S3-eDP-Wake-Fix-0.4.0-v3.4.zip\n"
+        XCTAssertEqual(S3KextInstaller.parseSha256Sums(sums, filename: "S3-eDP-Wake-Fix-0.4.0-v3.4.zip"), actualSha)
+        XCTAssertNil(S3KextInstaller.parseSha256Sums(sums, filename: "other.zip"))
+
+        let status = S3SleepStatus(installedNvrmVersion: "3.0.4", installedNvrmFbVersion: "3.0.5")
+        XCTAssertEqual(status.driverReleaseKey, "3.0.5")
+    }
+
+    func testZinkDriverDefaultsFollowTuringAutoAndEnvLines() throws {
+        let turingNew = ZinkDriverDefaults(gpuGeneration: "Turing", driverHasTuringAuto: true)
+        XCTAssertTrue(turingNew.turingAutoActive)
+        XCTAssertEqual(turingNew.effectiveAsyncPresent(nil), "0")
+        XCTAssertEqual(turingNew.effectiveSkipFlushEvery(nil), "1")
+        XCTAssertEqual(turingNew.effectiveAsyncPresent("1"), "1")
+        XCTAssertEqual(turingNew.effectiveSkipFlushEvery("16"), "16")
+
+        let turingOld = ZinkDriverDefaults(gpuGeneration: "Turing", driverHasTuringAuto: false)
+        XCTAssertFalse(turingOld.turingAutoActive)
+        XCTAssertEqual(turingOld.effectiveAsyncPresent(nil), "1")
+        XCTAssertEqual(turingOld.effectiveSkipFlushEvery(nil), "16")
+
+        let ada = ZinkDriverDefaults(gpuGeneration: "Ada", driverHasTuringAuto: true)
+        XCTAssertFalse(ada.turingAutoActive)
+        XCTAssertEqual(ada.effectiveAsyncPresent(nil), "1")
+        XCTAssertEqual(ada.effectiveSkipFlushEvery(nil), "16")
+
+        let tmp = FileManager.default.temporaryDirectory
+        let newLib = tmp.appendingPathComponent("cgl-new-\(UUID().uuidString)")
+        let oldLib = tmp.appendingPathComponent("cgl-old-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: newLib)
+            try? FileManager.default.removeItem(at: oldLib)
+        }
+        try Data("x\0nvrm-gpu-profile\0generation".utf8).write(to: newLib)
+        try Data("x\0NULLMOTH_PRESENT_MAILBOX\0".utf8).write(to: oldLib)
+        XCTAssertTrue(SystemAccess.detectCglTuringAuto(at: newLib.path))
+        XCTAssertFalse(SystemAccess.detectCglTuringAuto(at: oldLib.path))
+
+        let z = LiveZinkControls(asyncPresent: "0", skipFlushEvery: "1", glthread: "1")
+        XCTAssertEqual(z.envLines, ["NVKZINK_ASYNC_PRESENT=0", "NVKZINK_SKIP_FLUSH_EVERY=1", "NVKZINK_GLTHREAD=1"])
+        XCTAssertTrue(LiveZinkControls().envLines.isEmpty)
+    }
+
+    func testAllBootArgTogglesAddWhenOnAndRemoveCleanlyWhenOff() throws {
+        let base = "keepsyms=1 alcid=11 -lilubetaall nvfb=1 nvaccel=1"
+        let bootArgToggles = DriverCatalog.all.filter { desc in
+            guard case .toggle = desc.kind else { return false }
+            return desc.storage == .bootArg || desc.storage == .bootArgFlag
+        }
+        XCTAssertGreaterThanOrEqual(bootArgToggles.count, 13)
+
+        var enableAll: [String: String?] = [:]
+        var disableAllZero: [String: String?] = [:]
+        var disableAllNil: [String: String?] = [:]
+        for desc in bootArgToggles {
+            enableAll.updateValue("1", forKey: desc.id)
+            disableAllZero.updateValue("0", forKey: desc.id)
+            disableAllNil.updateValue(nil, forKey: desc.id)
+        }
+
+        let onPlan = try ConfigEngine.buildPlan(desiredValues: enableAll, currentConfText: "", currentBootArgs: base)
+        let onArgs = try XCTUnwrap(onPlan.newBootArgs)
+        for desc in bootArgToggles {
+            if desc.storage == .bootArgFlag {
+                XCTAssertEqual(ConfigEngine.bootArgFlagGet(from: onArgs, key: desc.key), "1", desc.id)
+            } else {
+                XCTAssertEqual(ConfigEngine.bootArgGet(from: onArgs, key: desc.key), "1", desc.id)
+            }
+        }
+
+        // Turning off via "0" or nil must completely remove every opt-in boot-arg (no leftover key=0).
+        for offMap in [disableAllZero, disableAllNil] {
+            let offPlan = try ConfigEngine.buildPlan(desiredValues: offMap, currentConfText: "", currentBootArgs: onArgs)
+            let offArgs = try XCTUnwrap(offPlan.newBootArgs)
+            XCTAssertEqual(offArgs, base)
+        }
+
+        // Legacy nvrmloqs3=1 must read as ON and be cleanly removed when toggled OFF.
+        let legacyLine = "\(base) nvrmloqs3=1"
+        let legacyVals = ConfigEngine.readAllValues(confText: "", bootArgs: legacyLine)
+        XCTAssertEqual(legacyVals["nvrm-s3-fix"], "1")
+        let legacyOffPlan = try ConfigEngine.buildPlan(desiredValues: ["nvrm-s3-fix": nil], currentConfText: "", currentBootArgs: legacyLine)
+        XCTAssertEqual(legacyOffPlan.newBootArgs, base)
+    }
+
+    func testMacOSUISmoothnessStatusComputation() {
+        let stock = MacOSUISmoothnessStatus()
+        XCTAssertEqual(stock.appliedCount, 0)
+        XCTAssertFalse(stock.hasAnyApplied)
+        XCTAssertFalse(stock.isFullyOptimized)
+
+        let partial = MacOSUISmoothnessStatus(
+            dockAutohideDelay: 0,
+            finderDisableAnimations: true,
+            automaticWindowAnimations: false
+        )
+        XCTAssertEqual(partial.appliedCount, 3)
+        XCTAssertTrue(partial.hasAnyApplied)
+        XCTAssertFalse(partial.isFullyOptimized)
+
+        // Include float32-rounded values matching `defaults write -float`.
+        let full = MacOSUISmoothnessStatus(
+            dockAutohideDelay: 0.0,
+            dockAutohideTimeModifier: Double(Float(0.15)),
+            dockExposeDuration: Double(Float(0.12)),
+            springboardShowDuration: Double(Float(0.1)),
+            springboardHideDuration: Double(Float(0.1)),
+            finderDisableAnimations: true,
+            automaticWindowAnimations: false,
+            windowResizeTime: Double(Float(0.001)),
+            qlPanelAnimationDuration: 0.0
+        )
+        XCTAssertEqual(full.appliedCount, 9)
+        XCTAssertTrue(full.hasAnyApplied)
+        XCTAssertTrue(full.isFullyOptimized)
+    }
+
+    func testS3NativeInstallerMachOUUIDAuxKCPreflightAndScriptV2() throws {
+        // 1. Version 2.0 parsing beats 1.6.5
+        let v2 = try XCTUnwrap(AppVersion(parsing: "v2.0"))
+        let v165 = try XCTUnwrap(AppVersion(parsing: "1.6.5"))
+        XCTAssertTrue(v2 > v165)
+
+        // 2. Fallback from 3.4.1 -> v0.4.2-v3.4
+        let relJSON = """
+        [
+          {
+            "tag_name": "v0.4.2-v3.4",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.4.2-v3.4.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.2-v3.4/S3-eDP-Wake-Fix-0.4.2-v3.4.zip"},
+              {"name": "S3-eDP-Wake-Fix-0.4.2-v3.4.SHA256SUMS", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.2-v3.4/S3-eDP-Wake-Fix-0.4.2-v3.4.SHA256SUMS"}
+            ]
+          }
+        ]
+        """
+        let picked = try S3KextInstaller.selectReleaseAsset(releasesData: Data(relJSON.utf8), driverVersion: "3.4.1")
+        XCTAssertEqual(picked.tagName, "v0.4.2-v3.4")
+
+        // 3. Synthetic x86_64 Mach-O LC_UUID parsing
+        var macho = Data(count: 56)
+        func putU32(_ offset: Int, _ val: UInt32) {
+            macho[offset] = UInt8(val & 0xff)
+            macho[offset + 1] = UInt8((val >> 8) & 0xff)
+            macho[offset + 2] = UInt8((val >> 16) & 0xff)
+            macho[offset + 3] = UInt8((val >> 24) & 0xff)
+        }
+        putU32(0, 0xfeedfacf) // MH_MAGIC_64
+        putU32(4, 0x01000007) // CPU_TYPE_X86_64
+        putU32(16, 1)         // ncmds = 1
+        putU32(20, 24)        // sizeofcmds = 24
+        putU32(32, 0x1B)      // LC_UUID
+        putU32(36, 24)        // cmdsize = 24
+        let expectedUUIDBytes: [UInt8] = [
+            0x2C, 0xDC, 0x7E, 0xB0, 0x07, 0x39, 0x3C, 0x67,
+            0xAE, 0x0B, 0x5E, 0xAC, 0xB7, 0xAB, 0x7F, 0x74
+        ]
+        macho.replaceSubrange(40..<56, with: expectedUUIDBytes)
+        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("s3-v2-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+        let binURL = tmpRoot.appendingPathComponent("macho")
+        try macho.write(to: binURL)
+        XCTAssertEqual(try S3KextInstaller.readMachOUUID(at: binURL), "2CDC7EB0-0739-3C67-AE0B-5EACB7AB7F74")
+
+        // 4. AuxKC inventory parsing preserves empty-UUID entries like AppleMobileDevice
+        let auxText = """
+        Extension Information:
+        com.nullmoth.NVRM\t3.4.1\t\(tmpRoot.path)/NVRM.kext\t(11111111-1111-1111-1111-111111111111)
+        com.nullmoth.NVRMFB\t3.4.1\t\(tmpRoot.path)/NVRMFB.kext\t(22222222-2222-2222-2222-222222222222)
+        com.nullmoth.NVAccel\t3.4.1\t/Library/Extensions/NVAccel.kext\t(33333333-3333-3333-3333-333333333333)
+        com.nullmoth.NVRMAGDC\t3.4\t/Library/Extensions/NVRMAGDC.kext\t(44444444-4444-4444-4444-444444444444)
+        com.apple.driver.AppleMobileDevice\t4.0\t/Library/Apple/System/Library/Extensions/AppleMobileDevice.kext\t
+        """
+        let aux = S3KextInstaller.parseAuxKCInventory(auxText)
+        XCTAssertEqual(aux.count, 5)
+        XCTAssertEqual(aux["com.apple.driver.AppleMobileDevice"]?.uuid, "")
+        XCTAssertEqual(aux["com.nullmoth.NVRM"]?.uuid, "11111111-1111-1111-1111-111111111111")
+
+        // 5. kit.json parsing (supports both string and [String] companion UUIDs) + preflight pass across different 3.4 UUIDs
+        let kitJSON = """
+        {
+          "name": "S3-eDP-Wake-Fix",
+          "version": "0.4.2-v3.4",
+          "kexts": {
+            "NVRM": {
+              "version": "3.4",
+              "stock_uuid": "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA",
+              "uuid": "2CDC7EB0-0739-3C67-AE0B-5EACB7AB7F74",
+              "binary_sha256": "deadbeef",
+              "plist_sha256": "cafebabe"
+            },
+            "NVRMFB": {
+              "version": "3.4",
+              "stock_uuid": "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB",
+              "uuid": "C6F5A19E-84AB-3FEF-B802-199C43C38D20",
+              "binary_sha256": "deadbeef2",
+              "plist_sha256": "cafebabe2"
+            }
+          },
+          "companions": {
+            "com.nullmoth.NVAccel": ["3.4", ["20319D46-7154-352A-8E6F-2393827EE18C", "231CCBCC-AF80-305A-ABE0-DCF56891FB2D"]],
+            "com.nullmoth.NVRMAGDC": ["3.4", "CABCC0C3-4E64-3C29-8A6F-B39CFF5335D2"]
+          }
+        }
+        """
+        let manifest = try S3KextInstaller.parseKitJSON(Data(kitJSON.utf8))
+        for (name, uid) in [("NVRM", "11111111-1111-1111-1111-111111111111"), ("NVRMFB", "22222222-2222-2222-2222-222222222222")] {
+            let b = tmpRoot.appendingPathComponent("\(name).kext/Contents/MacOS", isDirectory: true)
+            try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
+            try Data("bin".utf8).write(to: b.appendingPathComponent(name))
+            try Data("plist".utf8).write(to: tmpRoot.appendingPathComponent("\(name).kext/Contents/Info.plist"))
+            _ = uid
+        }
+
+        let summary = try S3KextInstaller.evaluatePreflight(
+            manifest: manifest,
+            machine: "x86_64",
+            darwinMajor: 25,
+            macosDescription: "macOS 26 (25G342), x86_64",
+            auxEntries: aux,
+            extensionsRoot: tmpRoot,
+            readUUID: { url in
+                url.lastPathComponent == "NVRM" ? "11111111-1111-1111-1111-111111111111" : "22222222-2222-2222-2222-222222222222"
+            },
+            computeDigest: { _ in "other" }
+        )
+        XCTAssertFalse(summary.alreadyPatched)
+        XCTAssertEqual(summary.kextsToUpdate, ["NVRM", "NVRMFB"])
+
+        // Incompatible companion branch must fail
+        var badAux = aux
+        badAux["com.nullmoth.NVAccel"] = S3AuxKCEntry(identifier: "com.nullmoth.NVAccel", version: "3.2", path: "/Library/Extensions/NVAccel.kext", uuid: "3333")
+        XCTAssertThrowsError(try S3KextInstaller.evaluatePreflight(
+            manifest: manifest,
+            machine: "x86_64",
+            darwinMajor: 25,
+            macosDescription: "macOS 26 (25G342), x86_64",
+            auxEntries: badAux,
+            extensionsRoot: tmpRoot,
+            readUUID: { _ in "11111111-1111-1111-1111-111111111111" },
+            computeDigest: { _ in "other" }
+        ))
+
+        // 6. Generated shell script passes --allow-missing-kdk, --volume-root /, --kernel, and rollback trap
+        let script = S3KextInstaller.generateAtomicInstallScript(
+            kitDir: tmpRoot,
+            manifest: manifest,
+            kextsToUpdate: ["NVRM", "NVRMFB"],
+            auxEntries: Array(aux.values),
+            newBootArgs: "-v keepsyms=1 nvrms3fix=1",
+            hasSystemKernel: true
+        )
+        XCTAssertTrue(script.contains("'--allow-missing-kdk'"))
+        XCTAssertTrue(script.contains("'--volume-root' '/'"))
+        XCTAssertTrue(script.contains("'--kernel' '/System/Library/Kernels/kernel'"))
+        XCTAssertTrue(script.contains("AppleMobileDevice.kext"))
+        XCTAssertTrue(script.contains("trap cleanup EXIT"))
+        XCTAssertTrue(script.contains("nvram 'boot-args=-v keepsyms=1 nvrms3fix=1'"))
+    }
 }

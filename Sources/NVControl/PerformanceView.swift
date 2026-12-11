@@ -55,6 +55,8 @@ struct PerformanceView: View {
                     liveKernelTogglesCard
                     liveZinkControlsCard
                     nullMothGameModeCard
+                    s3SleepControlCard
+                    macOSSmoothnessCard
                 }
 
                 if !vramSettings.isEmpty {
@@ -356,8 +358,363 @@ struct PerformanceView: View {
         }
     }
 
+    private var s3SleepControlCard: some View {
+        let s3 = viewModel.s3Status
+        let s3FixDraftOn = viewModel.value(for: "nvrm-s3-fix") == "1"
+        let s3FixChanged = (viewModel.savedValues["nvrm-s3-fix"] == "1") != s3FixDraftOn
+        let nopmConflict = viewModel.value(for: "nvrm-nopm") == "1"
+
+        let profileLabel: String = switch s3.profileKind {
+        case .laptopMux:
+            l.t("笔记本独显 + ACPI eDP MUX", "Laptop dGPU + ACPI eDP MUX")
+        case .laptopDgpuOnly:
+            l.t("笔记本仅独显（无核显）", "Laptop dGPU-only (no iGPU)")
+        case .desktopExternal:
+            l.t("台式机或外接显示器 + 核显", "Desktop / External Monitor + iGPU")
+        case .unknown:
+            l.t("ACPI 显卡拓扑未知", "ACPI GPU Topology Unknown")
+        }
+
+        return ProGroupCard(
+            title: l.t("S3 睡眠与显示唤醒", "S3 Sleep & Display Wake Control (Universal)"),
+            icon: "moon.stars"
+        ) {
+            VStack(spacing: 0) {
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            Text(profileLabel)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(NVTheme.textPrimary)
+
+                            if !s3.driverReleaseKey.isEmpty {
+                                StatusPill(text: "NVRM v\(s3.driverReleaseKey)", tone: .neutral)
+                            }
+
+                            if s3.deepIdleSupported == true {
+                                StatusPill(
+                                    text: l.t("深度空闲（S0ix）已开启", "Deep Idle (S0ix): Active"),
+                                    tone: .warning
+                                )
+                            } else {
+                                StatusPill(
+                                    text: l.t("ACPI S3 已就绪", "ACPI S3: Ready"),
+                                    tone: .positive
+                                )
+                            }
+                        }
+                        if !s3.gpuAcpiPath.isEmpty {
+                            Text(s3.gpuAcpiPath)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(NVTheme.textSecondary)
+                                .textSelection(.enabled)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider().overlay(NVTheme.hairline)
+
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 7) {
+                            Text(l.t("S3 唤醒后恢复显示（nvrms3fix=1）", "Universal S3 Wake Recovery (nvrms3fix=1)"))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            if !s3.nvrmKextSupportsS3Fix {
+                                StatusPill(text: l.t("NVRM.kext 尚未应用 S3 补丁", "NVRM.kext Unpatched"), tone: .warning, icon: "exclamationmark.triangle.fill")
+                            } else if s3.anyS3FixBootArgActive {
+                                StatusPill(text: l.t("已开启（Kext 已修补）", "Active (Patched Kext)"), tone: .positive, icon: "checkmark.circle.fill")
+                            } else {
+                                StatusPill(text: l.t("Kext 已修补 · 已关闭", "Patched Kext · Off"), tone: .neutral)
+                            }
+                            if s3FixChanged {
+                                StatusPill(text: l.t("待应用并重启", "Pending Apply + Reboot"), tone: .warning)
+                            }
+                        }
+                        Text(l.t(
+                            "使用已修补的 NVRM，在 S3 唤醒时等待 PCIe D0 稳定，并恢复 ACPI eDP MUX（MXDM/MXDS/LRST）及 DP/HDMI 的 EDID 和热插拔状态。",
+                            "Enables PCIe D0 settle, dynamic ACPI eDP MUX recovery (MXDM/MXDS/LRST), and DP/HDMI EDID/hotplug restore on patched NVRM."
+                        ))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(NVTheme.textSecondary)
+
+                        if !s3.nvrmKextSupportsS3Fix {
+                            Text(l.t(
+                                "当前 NVRM.kext 尚未包含 S3 补丁。点击下方按钮可下载与驱动匹配的 NVRM.kext 和 NVRMFB.kext，校验 SHA-256，备份 AuxKC 后安装。",
+                                "Installed NVRM.kext is unpatched. Click below to auto-download the matching NVRM.kext + NVRMFB.kext pair, verify SHA-256, back up AuxKC, and install."
+                            ))
+                            .font(.system(size: 11))
+                            .foregroundStyle(NVTheme.warning)
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                if viewModel.isInstallingS3Kexts {
+                                    HStack(spacing: 10) {
+                                        if let progress = viewModel.s3InstallProgress {
+                                            ProgressView(value: progress)
+                                                .progressViewStyle(.linear)
+                                                .tint(NVTheme.accent)
+                                                .frame(maxWidth: 260)
+                                        } else {
+                                            ProgressView()
+                                                .progressViewStyle(.linear)
+                                                .tint(NVTheme.accent)
+                                                .frame(maxWidth: 260)
+                                        }
+                                        Button {
+                                            viewModel.cancelS3KextInstall()
+                                        } label: {
+                                            Text(l.t("取消", "Cancel"))
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(NVTheme.textSecondary)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    Text(viewModel.s3InstallStageText ?? l.t("正在处理…", "Working..."))
+                                        .font(.system(size: 11.5, design: .monospaced))
+                                        .foregroundStyle(NVTheme.textSecondary)
+                                        .monospacedDigit()
+                                } else {
+                                    let verSuffix = s3.driverReleaseKey.isEmpty ? "" : " (v\(s3.driverReleaseKey))"
+                                    Button {
+                                        Task { await viewModel.installMatchingS3Kexts() }
+                                    } label: {
+                                        Label(
+                                            l.t("下载并安装两个 S3 Kext\(verSuffix)", "Auto-Install 2 S3 Kexts\(verSuffix)"),
+                                            systemImage: "arrow.down.circle.fill"
+                                        )
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(NVTheme.accent)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(NVTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.38), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if let errDetail = viewModel.s3InstallErrorDetail, !errDetail.isEmpty {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(spacing: 8) {
+                                                Text(l.t("S3 Kext 安装错误", "S3 Kext Install Error:"))
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(NVTheme.danger)
+                                                Spacer()
+                                                Button {
+                                                    viewModel.copyS3InstallError()
+                                                } label: {
+                                                    Label(l.t("复制错误", "Copy Error"), systemImage: "doc.on.doc")
+                                                        .font(.system(size: 10.5, weight: .medium))
+                                                        .foregroundStyle(NVTheme.textPrimary)
+                                                }
+                                                .buttonStyle(.plain)
+                                                Button {
+                                                    viewModel.s3InstallError = nil
+                                                } label: {
+                                                    Image(systemName: "xmark")
+                                                        .font(.system(size: 10, weight: .semibold))
+                                                        .foregroundStyle(NVTheme.textSecondary)
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                            Text(errDetail)
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(NVTheme.textSecondary)
+                                                .textSelection(.enabled)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .padding(10)
+                                        .background(NVTheme.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.danger.opacity(0.28), lineWidth: 1))
+                                    }
+                                }
+                            }
+                            .padding(.top, 2)
+                        }
+
+                        if nopmConflict && s3FixDraftOn {
+                            Text(l.t(
+                                "当前启用了 -nvrmnopm，NVRM 的睡眠与唤醒钩子已禁用。测试完整 S3 流程前需移除该启动参数。",
+                                "Warning: -nvrmnopm is active and bypasses NVRM sleep/wake hooks. Disable -nvrmnopm to use full S3 wake recovery."
+                            ))
+                            .font(.system(size: 11))
+                            .foregroundStyle(NVTheme.warning)
+                        }
+
+                        if let url = URL(string: "https://github.com/xnpty/S3-eDP-Wake-Fix") {
+                            Link(destination: url) {
+                                Label(
+                                    l.t("查看 S3-eDP-Wake-Fix 项目", "Open S3-eDP-Wake-Fix repo (Universal)"),
+                                    systemImage: "arrow.up.right.square"
+                                )
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(NVTheme.accent)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 16)
+                    Toggle("", isOn: Binding(
+                        get: { s3FixDraftOn },
+                        set: { next in
+                            viewModel.setValue(next ? "1" : nil, for: "nvrm-s3-fix")
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider().overlay(NVTheme.hairline)
+
+                HStack(alignment: .center, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 7) {
+                            Text(l.t("macOS 电源设置（pmset -g）", "macOS Power Management (pmset -g)"))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(NVTheme.textPrimary)
+                            StatusPill(
+                                text: s3.isPmsetS3Optimized
+                                    ? l.t("已针对 S3 优化", "S3 Optimized")
+                                    : l.t("尚未针对 S3 优化", "Default / Unoptimized"),
+                                tone: s3.isPmsetS3Optimized ? .positive : .neutral
+                            )
+                        }
+                        Text(
+                            "hibernatemode=\(s3.hibernatemode.map(String.init) ?? "-") · "
+                            + "standby=\(s3.standby.map(String.init) ?? "-") · "
+                            + "autopoweroff=\(s3.autopoweroff.map(String.init) ?? "-") · "
+                            + "powernap=\(s3.powernap.map(String.init) ?? "-")"
+                        )
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(NVTheme.textSecondary)
+                    }
+                    Spacer(minLength: 12)
+
+                    if viewModel.isUpdatingS3Pmset {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        HStack(spacing: 8) {
+                            Button {
+                                Task { await viewModel.applySafeS3Pmset() }
+                            } label: {
+                                Text(l.t("优化 S3 睡眠", "Optimize S3"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(s3.isPmsetS3Optimized ? NVTheme.textSecondary : NVTheme.accent)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background((s3.isPmsetS3Optimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder((s3.isPmsetS3Optimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.35), lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(s3.isPmsetS3Optimized)
+
+                            Button {
+                                Task { await viewModel.restoreDefaultPmset() }
+                            } label: {
+                                Text(l.t("恢复默认", "Defaults"))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(NVTheme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+        }
+    }
+
+    private var macOSSmoothnessCard: some View {
+        let ui = viewModel.macOSSmoothness
+        let pillText: String
+        let pillTone: PillTone
+        if ui.isFullyOptimized {
+            pillText = l.t("已优化（9/9）", "Optimized (9/9)")
+            pillTone = .positive
+        } else if ui.hasAnyApplied {
+            pillText = l.t("部分已应用（\(ui.appliedCount)/9）", "Partial (\(ui.appliedCount)/9)")
+            pillTone = .warning
+        } else {
+            pillText = l.t("macOS 默认", "macOS Defaults")
+            pillTone = .neutral
+        }
+
+        return ProGroupCard(
+            title: l.t("macOS 界面流畅度（Dock、访达与窗口 · 无需密码）", "macOS UI Smoothness Boost (Dock, Finder & Windows · No Password)"),
+            icon: "wand.and.stars"
+        ) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 7) {
+                        Text(l.t("缩短 Dock、调度中心、访达和窗口动画的等待时间", "Snappier Dock, Mission Control, Finder & Window Animations"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        StatusPill(text: pillText, tone: pillTone)
+                    }
+                    Text(l.t(
+                        "调整 9 项系统偏好，包括 Dock 自动隐藏、调度中心、启动台、访达与窗口动画、窗口缩放和快速查看。应用后会重新启动 Dock 和访达。",
+                        "Applies 9 macOS defaults tweaks (Dock autohide 0s / 0.15s, Exposé 0.12s, Launchpad 0.1s, disable Finder/window animations, resize 0.001s, QuickLook 0s) and restarts Dock + Finder."
+                    ))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NVTheme.textSecondary)
+                }
+                Spacer(minLength: 12)
+
+                if viewModel.isUpdatingMacOSSmoothness {
+                    ProgressView().controlSize(.small)
+                } else {
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await viewModel.applyMacOSUISmoothness() }
+                        } label: {
+                            Text(l.t("优化 macOS 界面", "Optimize macOS UI"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(ui.isFullyOptimized ? NVTheme.textSecondary : NVTheme.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background((ui.isFullyOptimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder((ui.isFullyOptimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(ui.isFullyOptimized)
+
+                        if ui.hasAnyApplied {
+                            Button {
+                                Task { await viewModel.restoreMacOSUIDefaults() }
+                            } label: {
+                                Text(l.t("恢复默认", "Defaults"))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(NVTheme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+    }
+
     private var liveZinkControlsCard: some View {
         let z = viewModel.liveZink
+        let zd = viewModel.zinkDefaults
+        let turingAuto = zd.turingAutoActive
         return ProGroupCard(
             title: l.t("实时 OpenGL / Zink 控制（Turing / Small-BAR 防闪烁 · 无需密码）", "Live OpenGL / Zink Controls (Turing / Small-BAR Anti-Flicker · No Password)"),
             icon: "cube.transparent"
@@ -368,22 +725,37 @@ struct PerformanceView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(NVTheme.textSecondary)
 
-                    Button {
-                        Task { await viewModel.applyZinkTuringAntiFlicker() }
-                    } label: {
+                    if turingAuto {
                         HStack(spacing: 5) {
-                            Image(systemName: "shield.lefthalf.filled")
+                            Image(systemName: "checkmark.shield.fill")
                                 .font(.system(size: 11))
-                            Text(l.t("修复 Turing 闪烁（一键）", "Turing Anti-Flicker (1-click)"))
+                            Text(l.t("Turing 驱动已自动防闪烁", "Turing: driver auto anti-flicker"))
                                 .font(.system(size: 11.5, weight: .semibold))
                         }
                         .foregroundStyle(NVTheme.accent)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(NVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.35), lineWidth: 1))
+                        .help(l.t("Turing 驱动默认使用 ASYNC_PRESENT=0 和 SKIP_FLUSH_EVERY=1。",
+                                  "The driver already defaults to ASYNC_PRESENT=0 and SKIP_FLUSH_EVERY=1 on Turing; no override needed."))
+                    } else {
+                        Button {
+                            Task { await viewModel.applyZinkTuringAntiFlicker() }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .font(.system(size: 11))
+                                Text(l.t("修复 Turing 闪烁（一键）", "Turing Anti-Flicker (1-click)"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .foregroundStyle(NVTheme.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(NVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
 
                     Button {
                         Task { await viewModel.applyZinkBoostFPS() }
@@ -423,13 +795,36 @@ struct PerformanceView: View {
                 .padding(.vertical, 10)
                 Rectangle().fill(NVTheme.hairline).frame(height: 1)
 
+                VStack(alignment: .leading, spacing: 3) {
+                    let gen = zd.gpuGeneration.isEmpty ? l.t("未知", "unknown") : zd.gpuGeneration
+                    let asyncSrc = z.asyncPresent == nil ? l.t("驱动默认", "driver default") : l.t("手动覆盖", "override")
+                    let flushSrc = z.skipFlushEvery == nil ? l.t("驱动默认", "driver default") : l.t("手动覆盖", "override")
+                    Text(l.t("实际生效的驱动设置（GPU \(gen)）", "Driver effective settings (GPU \(gen)):"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(NVTheme.textPrimary)
+                    Text("NVKZINK_ASYNC_PRESENT=\(zd.effectiveAsyncPresent(z.asyncPresent)) (\(asyncSrc)) · NVKZINK_SKIP_FLUSH_EVERY=\(zd.effectiveSkipFlushEvery(z.skipFlushEvery)) (\(flushSrc))")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(NVTheme.textSecondary)
+                        .textSelection(.enabled)
+                    if zd.isTuring && !zd.driverHasTuringAuto {
+                        Text(l.t("当前 libnvk_cgl.dylib 缺少 HighDelay ae20c80 提供的 Turing 默认防闪烁。可使用一键修复或更新驱动。",
+                               "Installed libnvk_cgl.dylib predates HighDelay's Turing auto-defaults (ae20c80) — use Turing Anti-Flicker or update the driver."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(NVTheme.warning)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+
                 zinkChoiceRow(
                     title: l.t("异步提交帧（NVKZINK_ASYNC_PRESENT）", "Async Present Thread (NVKZINK_ASYNC_PRESENT)"),
                     subtitle: l.t("设为关闭（0）可修复 Turing / 256 MB Small-BAR 的 OpenGL 闪烁；对新打开的 OpenGL 应用立即生效。", "Set Off (0) to fix OpenGL flicker on Turing / Small-BAR 256 MB; applies instantly to new OpenGL launches."),
                     current: z.asyncPresent,
                     key: "NVKZINK_ASYNC_PRESENT",
                     options: [
-                        (nil, l.t("默认（开启）", "Default (On)")),
+                        (nil, turingAuto ? l.t("默认（关闭 · Turing 自动）", "Default (Off · Turing auto)") : l.t("默认（开启）", "Default (On)")),
                         ("1", l.t("开启（1）", "On (1)")),
                         ("0", l.t("关闭 · 防闪烁（0）", "Off · Anti-Flicker (0)"))
                     ]
@@ -453,11 +848,12 @@ struct PerformanceView: View {
                     current: z.skipFlushEvery,
                     key: "NVKZINK_SKIP_FLUSH_EVERY",
                     options: [
-                        (nil, l.t("默认（16）", "Default (16)")),
+                        (nil, turingAuto ? l.t("默认（1 · Turing 自动）", "Default (1 · Turing auto)") : l.t("默认（16）", "Default (16)")),
                         ("1", l.t("1 · Turing 防闪烁", "1 · Turing Anti-Flicker")),
                         ("4", "4"),
                         ("8", "8"),
-                        ("0", l.t("0 · 仅在 present 时", "0 · On Present Only"))
+                        ("16", l.t("16 · 批量提交", "16 · Batched")),
+                        ("0", l.t("0 · 仅在呈现时提交", "0 · On Present Only"))
                     ]
                 )
                 Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
@@ -509,14 +905,27 @@ struct PerformanceView: View {
                         ("0", l.t("关闭（0）", "Off (0)"))
                     ]
                 )
-                if z.hasAnyOverride {
-                    Rectangle().fill(NVTheme.hairline).frame(height: 1)
-                    HStack {
-                        Text(l.t("通过 launchctl setenv 设置的覆盖项会立即应用于当前会话中新打开的 OpenGL 应用。",
-                               "Overrides via launchctl setenv apply immediately to newly launched OpenGL apps in this session."))
-                            .font(.system(size: 11))
-                            .foregroundStyle(NVTheme.textTertiary)
-                        Spacer()
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                HStack(alignment: .center, spacing: 10) {
+                    Text(l.t("覆盖项（launchctl setenv）对新打开的应用生效。请完全退出并重新打开 Minecraft 启动器，或将变量粘贴到 Prism、MultiMC 或 ATLauncher 的环境变量设置中。",
+                           "Overrides (launchctl setenv) reach only NEWLY launched apps. Minecraft: fully quit and reopen the launcher, or paste the env into Prism / MultiMC / ATLauncher Environment Variables."))
+                        .font(.system(size: 11))
+                        .foregroundStyle(NVTheme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button {
+                        viewModel.copyZinkEnvForLaunchers()
+                    } label: {
+                        Label(l.t("复制启动器环境变量", "Copy env for launcher"), systemImage: "doc.on.doc")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    if z.hasAnyOverride {
                         Button {
                             Task { await viewModel.resetLiveZinkDefaults() }
                         } label: {
@@ -530,9 +939,9 @@ struct PerformanceView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
         }
     }

@@ -863,6 +863,18 @@ public enum DriverCatalog {
             archNote: "Essential on GTX 16 / RTX 20 (Turing) cards that loop at AppleKeyStore during startup."
         ),
         SettingDescriptor(
+            id: "nvrm-s3-fix",
+            group: .kernel,
+            title: "Universal S3 Wake Recovery (nvrms3fix=1)",
+            subtitle: "Enables PCIe D0 settle, dynamic ACPI eDP MUX recovery, and display EDID/hotplug restore on S3 wake (requires S3-eDP-Wake-Fix patched NVRM).",
+            storage: .bootArg,
+            key: "nvrms3fix",
+            kind: .toggle,
+            effect: .reboot,
+            defaultDescription: "Off",
+            archNote: "Works across laptops (Intel/AMD with ACPI MUX or dGPU-only) and desktops with external DP/HDMI monitors."
+        ),
+        SettingDescriptor(
             id: "nvrm-nopm",
             group: .kernel,
             title: "Disable NVRM Sleep / PM Hooks (-nvrmnopm)",

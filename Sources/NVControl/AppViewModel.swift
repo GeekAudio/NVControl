@@ -205,8 +205,37 @@ final class AppViewModel {
     var kernel: KernelTelemetry = KernelTelemetry()
     var liveControls: LiveKernelControls = LiveKernelControls()
     var liveZink: LiveZinkControls = LiveZinkControls()
+    var zinkDefaults: ZinkDriverDefaults = ZinkDriverDefaults()
     var gameModeStatus: NullMothGameModeStatus = NullMothGameModeStatus()
     var isTogglingGameMode: Bool = false
+    var s3Status: S3SleepStatus = S3SleepStatus()
+    var isUpdatingS3Pmset: Bool = false
+    var isInstallingS3Kexts: Bool = false
+    var s3InstallError: (any Error)?
+    private var s3InstallStage: S3KextInstallStage?
+    private var s3InstallTask: Task<Void, Never>?
+
+    var s3InstallStageText: String? {
+        s3InstallStage.map { l10n.s3InstallStatus($0, version: s3Status.driverReleaseKey, progress: s3InstallProgress) }
+    }
+
+    var s3InstallProgress: Double? {
+        switch s3InstallStage {
+        case let .downloading(received, total, _) where total > 0:
+            return min(1, max(0, Double(received) / Double(total)))
+        case .verifyingChecksum:
+            return 1
+        default:
+            return nil
+        }
+    }
+
+    var s3InstallErrorDetail: String? {
+        s3InstallError.map { l10n.errorDetail($0) }
+    }
+
+    var macOSSmoothness: MacOSUISmoothnessStatus = MacOSUISmoothnessStatus()
+    var isUpdatingMacOSSmoothness: Bool = false
     var liveColorTone: LiveColorTone = LiveColorTone()
     var history: [TelemetrySample] = []
 
@@ -603,6 +632,24 @@ final class AppViewModel {
         }
     }
 
+    func copyZinkEnvForLaunchers() {
+        let lines = liveZink.envLines
+        guard !lines.isEmpty else {
+            showToast(
+                "当前使用驱动默认设置，启动器无需添加环境变量。",
+                "No overrides set: the driver uses its own defaults, so the launcher needs no extra env."
+            )
+            return
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(lines.joined(separator: "\n"), forType: .string)
+        showToast(
+            "已复制 \(lines.count) 项环境变量。可粘贴到 Prism、MultiMC 或 ATLauncher 的环境变量设置，也可完全退出后重新打开启动器。",
+            "Copied \(lines.count) env vars. Paste into Prism / MultiMC / ATLauncher Environment Variables (or fully quit and reopen the launcher)."
+        )
+    }
+
     func resetLiveZinkDefaults() async {
         do {
             try await SystemAccess.resetAllLiveZinkEnv()
@@ -656,6 +703,137 @@ final class AppViewModel {
         }
     }
 
+    func applySafeS3Pmset() async {
+        guard !isUpdatingS3Pmset else { return }
+        isUpdatingS3Pmset = true
+        defer { isUpdatingS3Pmset = false }
+        do {
+            try await SystemAccess.applySafeS3Pmset()
+            s3Status = await SystemAccess.readS3SleepStatus(bootArgs: rawBootArgs)
+            showToast(
+                "已优化 S3 睡眠的 pmset 设置（hibernatemode=0、standby=0、autopoweroff=0、powernap=0）。",
+                "Optimized pmset for S3 Sleep (hibernatemode=0, standby=0, autopoweroff=0, powernap=0)."
+            )
+        } catch {
+            showError(error, "无法优化 S3 睡眠设置", "Could not optimize S3 sleep settings")
+        }
+    }
+
+    func restoreDefaultPmset() async {
+        guard !isUpdatingS3Pmset else { return }
+        isUpdatingS3Pmset = true
+        defer { isUpdatingS3Pmset = false }
+        do {
+            try await SystemAccess.restoreDefaultPmset()
+            s3Status = await SystemAccess.readS3SleepStatus(bootArgs: rawBootArgs)
+            showToast(
+                "已恢复 macOS 默认电源设置（hibernatemode=3、standby=1、autopoweroff=1）。",
+                "Restored macOS default pmset (hibernatemode=3, standby=1, autopoweroff=1)."
+            )
+        } catch {
+            showError(error, "无法恢复默认电源设置", "Could not restore default power settings")
+        }
+    }
+
+    func applyMacOSUISmoothness() async {
+        guard !isUpdatingMacOSSmoothness else { return }
+        isUpdatingMacOSSmoothness = true
+        defer { isUpdatingMacOSSmoothness = false }
+        do {
+            try await SystemAccess.applyMacOSUISmoothness()
+            macOSSmoothness = SystemAccess.readMacOSUISmoothnessStatus()
+            showToast(
+                "已应用 macOS 界面流畅度设置，并重新启动 Dock 和访达。",
+                "Applied macOS UI smoothness tweaks (Dock, Finder, window animations & QuickLook) and restarted Dock/Finder."
+            )
+        } catch {
+            showError(error, "无法应用 macOS 界面流畅度设置", "Could not apply macOS UI smoothness settings")
+        }
+    }
+
+    func restoreMacOSUIDefaults() async {
+        guard !isUpdatingMacOSSmoothness else { return }
+        isUpdatingMacOSSmoothness = true
+        defer { isUpdatingMacOSSmoothness = false }
+        do {
+            try await SystemAccess.restoreMacOSUIDefaults()
+            macOSSmoothness = SystemAccess.readMacOSUISmoothnessStatus()
+            showToast(
+                "已将 Dock、访达和窗口动画恢复为 macOS 默认设置。",
+                "Restored Dock, Finder, and window animations to macOS defaults."
+            )
+        } catch {
+            showError(error, "无法恢复 macOS 默认界面设置", "Could not restore the default macOS UI settings")
+        }
+    }
+
+    func installMatchingS3Kexts() async {
+        guard !isInstallingS3Kexts else { return }
+        s3InstallTask?.cancel()
+        s3InstallError = nil
+        isInstallingS3Kexts = true
+        let ver = s3Status.driverReleaseKey
+        s3InstallStage = .checkingRelease
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.isInstallingS3Kexts = false
+                self.s3InstallStage = nil
+                self.s3InstallTask = nil
+            }
+            do {
+                let result = try await S3KextInstaller.downloadVerifyAndInstall(
+                    driverVersion: ver,
+                    currentBootArgs: self.rawBootArgs,
+                    enableBootArgIfMissing: true,
+                    onProgress: { [weak self] stage in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.isInstallingS3Kexts else { return }
+                            self.s3InstallStage = stage
+                            if stage == .installingPrivileged {
+                                NSApp.activate(ignoringOtherApps: true)
+                            }
+                        }
+                    }
+                )
+                await self.reloadConfigAndSystem()
+                if result.alreadyPatched && !result.bootArgAdded {
+                    self.showToast(
+                        "已安装 S3 Kext（\(result.releaseTag)），nvrms3fix 已开启。",
+                        "S3 kexts (\(result.releaseTag)) are already installed and nvrms3fix is active."
+                    )
+                } else {
+                    let argNoteZH = result.bootArgAdded ? "，并启用了 nvrms3fix=1" : ""
+                    let argNoteEn = result.bootArgAdded ? " and enabled nvrms3fix=1" : ""
+                    self.showToast(
+                        "已将 NVRM.kext 和 NVRMFB.kext（\(result.releaseTag)）装入 AuxKC\(argNoteZH)。重启后启用 S3 唤醒恢复。",
+                        "Installed NVRM.kext + NVRMFB.kext (\(result.releaseTag)) into AuxKC\(argNoteEn). Reboot to activate S3 wake recovery."
+                    )
+                }
+            } catch is CancellationError {
+                self.showToast("已取消下载和安装 S3 Kext。", "Cancelled S3 kext download/installation.")
+            } catch {
+                self.s3InstallError = error
+                self.showError(error, "无法安装 S3 Kext", "Could not install the S3 kexts")
+            }
+        }
+        s3InstallTask = task
+        await task.value
+    }
+
+    func cancelS3KextInstall() {
+        s3InstallTask?.cancel()
+    }
+
+    func copyS3InstallError() {
+        guard let detail = s3InstallErrorDetail, !detail.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(detail, forType: .string)
+        showToast("已复制错误详情。", "Copied error details.")
+    }
+
     func setNullMothGameModeEnabled(_ enabled: Bool) async {
         guard !isTogglingGameMode else { return }
         isTogglingGameMode = true
@@ -688,22 +866,29 @@ final class AppViewModel {
         async let kextsTask = SystemAccess.readLoadedKexts()
         async let zinkTask = SystemAccess.readLiveZinkControls()
         async let gameModeTask = SystemAccess.readNullMothGameModeStatus()
+        async let s3Task = SystemAccess.readS3SleepStatus()
+        async let zinkDefaultsTask: ZinkDriverDefaults = Task.detached(priority: .utility) {
+            SystemAccess.readZinkDriverDefaults()
+        }.value
 
-        let (confText, bootArgs, kexts, zinkState, gmState) = await (confTask, bootTask, kextsTask, zinkTask, gameModeTask)
+        let (confText, bootArgs, kexts, zinkState, gmState, s3State, zDefaults) = await (confTask, bootTask, kextsTask, zinkTask, gameModeTask, s3Task, zinkDefaultsTask)
 
         rawConfText = confText
         rawBootArgs = bootArgs
         savedValues = ConfigEngine.readAllValues(confText: rawConfText, bootArgs: rawBootArgs)
         draftValues = [:]
         for desc in DriverCatalog.all {
-            draftValues[desc.id] = savedValues[desc.id]
+            draftValues.updateValue(savedValues[desc.id], forKey: desc.id)
         }
         rebuildPlanCache()
 
         loadedKexts = kexts
         liveControls = SystemAccess.readLiveKernelControls()
         liveZink = zinkState
+        zinkDefaults = zDefaults
         gameModeStatus = gmState
+        s3Status = s3State
+        macOSSmoothness = SystemAccess.readMacOSUISmoothnessStatus()
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         refreshDisplays()
 
@@ -782,13 +967,13 @@ final class AppViewModel {
     }
 
     func setValue(_ newValue: String?, for id: String) {
-        draftValues[id] = newValue
+        draftValues.updateValue(newValue, forKey: id)
         rebuildPlanCache()
     }
 
     func discardChanges() {
         for desc in DriverCatalog.all {
-            draftValues[desc.id] = savedValues[desc.id]
+            draftValues.updateValue(savedValues[desc.id], forKey: desc.id)
         }
         rebuildPlanCache()
         showToast("已放弃未保存的更改。", "Discarded unsaved edits.")
@@ -800,7 +985,7 @@ final class AppViewModel {
         if preset.id != "safe-stock", matchesPreset(preset) {
             // Clicking an already-active preset toggles it OFF cleanly back to default overrides.
             for id in preset.values.keys {
-                draftValues[id] = nil
+                draftValues.updateValue(nil, forKey: id)
             }
             rebuildPlanCache()
             showToast(
@@ -811,7 +996,7 @@ final class AppViewModel {
         }
 
         for (id, val) in preset.values {
-            draftValues[id] = val
+            draftValues.updateValue(val, forKey: id)
         }
         rebuildPlanCache()
         showToast(

@@ -69,6 +69,51 @@ public struct LiveZinkControls: Equatable, Sendable {
     public var hasAnyOverride: Bool {
         asyncPresent != nil || presentMailbox != nil || skipFlushEvery != nil || glthread != nil || noError != nil || presentMode != nil || obsCompat != nil
     }
+
+    /// `KEY=VALUE` lines for every explicit override, ready to paste into a game launcher's environment variables.
+    public var envLines: [String] {
+        let pairs: [(String, String?)] = [
+            ("NVKZINK_ASYNC_PRESENT", asyncPresent),
+            ("NULLMOTH_PRESENT_MAILBOX", presentMailbox),
+            ("NVKZINK_SKIP_FLUSH_EVERY", skipFlushEvery),
+            ("NVKZINK_GLTHREAD", glthread),
+            ("NVKZINK_NO_ERROR", noError),
+            ("NVKZINK_PRESENT", presentMode),
+            ("NVKZINK_OBS_COMPAT", obsCompat)
+        ]
+        return pairs.compactMap { key, value in
+            guard let value, !value.isEmpty else { return nil }
+            return "\(key)=\(value)"
+        }
+    }
+}
+
+/// What the installed OpenGL/Zink bridge does when an env var is NOT set, for this machine's GPU.
+/// HighDelay ae20c80: on Turing (RTX 20 / GTX 16) libnvk_cgl reads `nvrm-gpu-profile.generation` and defaults to
+/// NVKZINK_ASYNC_PRESENT=0 and NVKZINK_SKIP_FLUSH_EVERY=1; an explicitly set variable always wins.
+public struct ZinkDriverDefaults: Equatable, Sendable {
+    public var gpuGeneration: String
+    public var driverHasTuringAuto: Bool
+
+    public init(gpuGeneration: String = "", driverHasTuringAuto: Bool = false) {
+        self.gpuGeneration = gpuGeneration
+        self.driverHasTuringAuto = driverHasTuringAuto
+    }
+
+    public var isTuring: Bool { gpuGeneration.lowercased().hasPrefix("turing") }
+    public var turingAutoActive: Bool { isTuring && driverHasTuringAuto }
+    public var asyncPresentDefault: String { turingAutoActive ? "0" : "1" }
+    public var skipFlushEveryDefault: String { turingAutoActive ? "1" : "16" }
+
+    public func effectiveAsyncPresent(_ override: String?) -> String {
+        if let override, !override.isEmpty { return override }
+        return asyncPresentDefault
+    }
+
+    public func effectiveSkipFlushEvery(_ override: String?) -> String {
+        if let override, !override.isEmpty { return override }
+        return skipFlushEveryDefault
+    }
 }
 
 public enum SystemCommandError: Error, LocalizedError, Sendable {
@@ -216,6 +261,35 @@ public enum SystemAccess {
         let res = await runProcess(executable: "/bin/sh", arguments: ["-c", script], timeoutSeconds: 3.0)
         guard res.exitCode == 0 else { return LiveZinkControls() }
         return parseLiveZinkEnvOutput(res.stdout)
+    }
+
+    public static let zinkCglBridgePath = "/Library/GPUBundles/nvmtl/zink/libnvk_cgl.dylib"
+
+    /// True when the installed CGL bridge carries HighDelay's Turing auto-defaults (it looks up `nvrm-gpu-profile`).
+    public static func detectCglTuringAuto(at path: String = zinkCglBridgePath) -> Bool {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return false }
+        return data.range(of: Data("nvrm-gpu-profile".utf8)) != nil
+    }
+
+    /// The GPU generation NVRM publishes in the NVIDIA PCI device's `nvrm-gpu-profile` ("Turing", "Ampere", "Ada", ...).
+    public static func readNvrmGpuGeneration() -> String {
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"), &iter) == KERN_SUCCESS,
+              iter != 0 else { return "" }
+        defer { IOObjectRelease(iter) }
+        while case let entry = IOIteratorNext(iter), entry != 0 {
+            defer { IOObjectRelease(entry) }
+            guard let profile = IORegistryEntryCreateCFProperty(entry, "nvrm-gpu-profile" as CFString, kCFAllocatorDefault, 0)?
+                    .takeRetainedValue() as? [String: Any],
+                  let generation = profile["generation"] as? String,
+                  !generation.isEmpty else { continue }
+            return generation
+        }
+        return ""
+    }
+
+    public static func readZinkDriverDefaults() -> ZinkDriverDefaults {
+        ZinkDriverDefaults(gpuGeneration: readNvrmGpuGeneration(), driverHasTuringAuto: detectCglTuringAuto())
     }
 
     private static func validateZinkValue(key: String, value: String) throws {
@@ -698,6 +772,264 @@ public enum SystemAccess {
         }
     }
 
+    // MARK: - Universal S3 Sleep & Wake
+
+    public static func parsePmsetOutput(_ text: String) -> [String: Int] {
+        var values: [String: Int] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let parts = line.split(whereSeparator: \.isWhitespace)
+            guard parts.count == 2, let intVal = Int(parts[1]) else { continue }
+            values[String(parts[0])] = intVal
+        }
+        return values
+    }
+
+    private static func readLittleEndianUInt32(_ data: Data) -> UInt32? {
+        guard data.count >= 4 else { return nil }
+        return UInt32(data[0])
+            | (UInt32(data[1]) << 8)
+            | (UInt32(data[2]) << 16)
+            | (UInt32(data[3]) << 24)
+    }
+
+    private static func inspectS3AcpiTopology() -> (gpuAcpiPath: String, hasAcpiEdpMux: Bool, hasActiveIGpu: Bool) {
+        var gpuAcpiPath = ""
+        var hasAcpiEdpMux = false
+        var hasActiveIGpu = false
+
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"), &iter) == KERN_SUCCESS,
+              iter != 0 else {
+            return (gpuAcpiPath, hasAcpiEdpMux, hasActiveIGpu)
+        }
+        defer { IOObjectRelease(iter) }
+
+        while case let entry = IOIteratorNext(iter), entry != 0 {
+            defer { IOObjectRelease(entry) }
+            guard let classData = IORegistryEntryCreateCFProperty(entry, "class-code" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data,
+                  let classCode = readLittleEndianUInt32(classData),
+                  (classCode >> 16) == 0x03 else {
+                continue
+            }
+            guard let vendorData = IORegistryEntryCreateCFProperty(entry, "vendor-id" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Data,
+                  let vendorId = readLittleEndianUInt32(vendorData) else {
+                continue
+            }
+
+            if vendorId == 0x8086 || vendorId == 0x1002 {
+                hasActiveIGpu = true
+            } else if vendorId == 0x10de {
+                if let path = IORegistryEntryCreateCFProperty(entry, "acpi-path" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
+                    gpuAcpiPath = path
+                    let acpiEntry = IORegistryEntryFromPath(kIOMainPortDefault, path)
+                    if acpiEntry != 0 {
+                        defer { IOObjectRelease(acpiEntry) }
+                        var childIter: io_iterator_t = 0
+                        if IORegistryEntryGetChildIterator(acpiEntry, "IOACPIPlane", &childIter) == KERN_SUCCESS, childIter != 0 {
+                            defer { IOObjectRelease(childIter) }
+                            while case let child = IOIteratorNext(childIter), child != 0 {
+                                defer { IOObjectRelease(child) }
+                                var nameBuf = io_name_t(
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                                )
+                                if IORegistryEntryGetName(child, &nameBuf) == KERN_SUCCESS {
+                                    let childName = withUnsafePointer(to: &nameBuf) {
+                                        $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<io_name_t>.size) {
+                                            String(cString: $0)
+                                        }
+                                    }
+                                    if childName.hasPrefix("LCD") || childName.hasPrefix("EDP") || childName.hasPrefix("PNL") {
+                                        hasAcpiEdpMux = true
+                                    }
+                                }
+                                if !hasAcpiEdpMux,
+                                   let adrProp = IORegistryEntryCreateCFProperty(child, "_ADR" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() {
+                                    if let num = adrProp as? NSNumber {
+                                        if (num.uint64Value & 0x0F00) == 0x0400 {
+                                            hasAcpiEdpMux = true
+                                        }
+                                    } else if let data = adrProp as? Data, let adrVal = readLittleEndianUInt32(data) {
+                                        if (adrVal & 0x0F00) == 0x0400 {
+                                            hasAcpiEdpMux = true
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return (gpuAcpiPath, hasAcpiEdpMux, hasActiveIGpu)
+    }
+
+    public static func readS3SleepStatus(bootArgs: String? = nil) async -> S3SleepStatus {
+        let resolvedBootArgs = if let bootArgs {
+            bootArgs
+        } else {
+            await readBootArgs()
+        }
+        let tokens = Set(resolvedBootArgs.split(whereSeparator: \.isWhitespace).map(String.init))
+
+        async let pmsetRes = runProcess(executable: "/usr/bin/pmset", arguments: ["-g"], timeoutSeconds: 3.0)
+        async let topologyTask: (gpuAcpiPath: String, hasAcpiEdpMux: Bool, hasActiveIGpu: Bool) = Task.detached(priority: .utility) {
+            inspectS3AcpiTopology()
+        }.value
+        async let deepIdleTask: Bool? = Task.detached(priority: .utility) {
+            let rootDomain = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+            guard rootDomain != 0 else { return nil }
+            defer { IOObjectRelease(rootDomain) }
+            return IORegistryEntryCreateCFProperty(rootDomain, "IOPMDeepIdleSupported" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
+        }.value
+        async let kextInfoTask: (patched: Bool, nvrmVer: String, nvrmFbVer: String) = Task.detached(priority: .utility) {
+            (
+                detectNvrmS3PatchBinary(),
+                readBundleShortVersion(at: "/Library/Extensions/NVRM.kext/Contents/Info.plist"),
+                readBundleShortVersion(at: "/Library/Extensions/NVRMFB.kext/Contents/Info.plist")
+            )
+        }.value
+
+        let (pmRes, topology, deepIdle, kextInfo) = await (pmsetRes, topologyTask, deepIdleTask, kextInfoTask)
+        let pmValues = parsePmsetOutput(pmRes.stdout)
+
+        return S3SleepStatus(
+            deepIdleSupported: deepIdle,
+            hibernatemode: pmValues["hibernatemode"],
+            standby: pmValues["standby"],
+            autopoweroff: pmValues["autopoweroff"],
+            powernap: pmValues["powernap"],
+            proximitywake: pmValues["proximitywake"],
+            gpuAcpiPath: topology.gpuAcpiPath,
+            hasAcpiEdpMux: topology.hasAcpiEdpMux,
+            hasActiveIGpu: topology.hasActiveIGpu,
+            s3FixBootArgActive: tokens.contains("nvrms3fix=1"),
+            legacyLoqS3BootArgActive: tokens.contains("nvrmloqs3=1"),
+            nopmBootArgActive: tokens.contains("-nvrmnopm"),
+            nvrmKextSupportsS3Fix: kextInfo.patched,
+            installedNvrmVersion: kextInfo.nvrmVer,
+            installedNvrmFbVersion: kextInfo.nvrmFbVer
+        )
+    }
+
+    public static func readBundleShortVersion(at plistPath: String) -> String {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: plistPath)),
+              let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+            return ""
+        }
+        if let short = dict["CFBundleShortVersionString"] as? String, !short.isEmpty {
+            return short.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let ver = dict["CFBundleVersion"] as? String, !ver.isEmpty {
+            return ver.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return ""
+    }
+
+    public static func detectNvrmS3PatchBinary(at path: String = "/Library/Extensions/NVRM.kext/Contents/MacOS/NVRM") -> Bool {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else {
+            return false
+        }
+        return data.range(of: Data("nvrms3fix".utf8)) != nil || data.range(of: Data("nvrmloqs3".utf8)) != nil
+    }
+
+    public static func applySafeS3Pmset() async throws {
+        let cmd = "/usr/bin/pmset -a hibernatemode 0 standby 0 autopoweroff 0 && (/usr/bin/pmset -a powernap 0 2>/dev/null || true) && (/usr/bin/pmset -a proximitywake 0 2>/dev/null || true)"
+        try await runPrivilegedShell(cmd)
+    }
+
+    public static func restoreDefaultPmset() async throws {
+        let cmd = "/usr/bin/pmset -a hibernatemode 3 standby 1 autopoweroff 1 && (/usr/bin/pmset -a powernap 1 2>/dev/null || true)"
+        try await runPrivilegedShell(cmd)
+    }
+
+    // MARK: - macOS UI Smoothness (Dock, Finder, Global Window Animations)
+
+    private static func readPrefDouble(domain: CFString, key: String) -> Double? {
+        guard let raw = CFPreferencesCopyAppValue(key as CFString, domain) else { return nil }
+        if let num = raw as? NSNumber { return num.doubleValue }
+        if let str = raw as? String { return Double(str) }
+        return nil
+    }
+
+    private static func readPrefBool(domain: CFString, key: String) -> Bool? {
+        guard let raw = CFPreferencesCopyAppValue(key as CFString, domain) else { return nil }
+        if let num = raw as? NSNumber { return num.boolValue }
+        if let str = raw as? String {
+            let low = str.lowercased()
+            if low == "true" || low == "1" || low == "yes" { return true }
+            if low == "false" || low == "0" || low == "no" { return false }
+        }
+        return nil
+    }
+
+    public static func readMacOSUISmoothnessStatus() -> MacOSUISmoothnessStatus {
+        let dock = "com.apple.dock" as CFString
+        let finder = "com.apple.finder" as CFString
+        let global = kCFPreferencesAnyApplication
+        CFPreferencesAppSynchronize(dock)
+        CFPreferencesAppSynchronize(finder)
+        CFPreferencesAppSynchronize(global)
+
+        return MacOSUISmoothnessStatus(
+            dockAutohideDelay: readPrefDouble(domain: dock, key: "autohide-delay"),
+            dockAutohideTimeModifier: readPrefDouble(domain: dock, key: "autohide-time-modifier"),
+            dockExposeDuration: readPrefDouble(domain: dock, key: "expose-animation-duration"),
+            springboardShowDuration: readPrefDouble(domain: dock, key: "springboard-show-duration"),
+            springboardHideDuration: readPrefDouble(domain: dock, key: "springboard-hide-duration"),
+            finderDisableAnimations: readPrefBool(domain: finder, key: "DisableAllAnimations"),
+            automaticWindowAnimations: readPrefBool(domain: global, key: "NSAutomaticWindowAnimationsEnabled"),
+            windowResizeTime: readPrefDouble(domain: global, key: "NSWindowResizeTime"),
+            qlPanelAnimationDuration: readPrefDouble(domain: global, key: "QLPanelAnimationDuration")
+        )
+    }
+
+    public static func applyMacOSUISmoothness() async throws {
+        let cmds = [
+            "/usr/bin/defaults write com.apple.dock autohide-delay -float 0",
+            "/usr/bin/defaults write com.apple.dock autohide-time-modifier -float 0.15",
+            "/usr/bin/defaults write com.apple.dock expose-animation-duration -float 0.12",
+            "/usr/bin/defaults write com.apple.dock springboard-show-duration -float 0.1",
+            "/usr/bin/defaults write com.apple.dock springboard-hide-duration -float 0.1",
+            "/usr/bin/defaults write com.apple.finder DisableAllAnimations -bool true",
+            "/usr/bin/defaults write -g NSAutomaticWindowAnimationsEnabled -bool false",
+            "/usr/bin/defaults write -g NSWindowResizeTime -float 0.001",
+            "/usr/bin/defaults write -g QLPanelAnimationDuration -float 0",
+            "(/usr/bin/killall Dock 2>/dev/null || true)",
+            "(/usr/bin/killall Finder 2>/dev/null || true)"
+        ]
+        let res = await runProcess(executable: "/bin/sh", arguments: ["-c", cmds.joined(separator: " && ")], timeoutSeconds: 8.0)
+        if res.exitCode != 0 {
+            throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "defaults write failed" : res.stderr)
+        }
+    }
+
+    public static func restoreMacOSUIDefaults() async throws {
+        let cmds = [
+            "(/usr/bin/defaults delete com.apple.dock autohide-delay 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock autohide-time-modifier 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock expose-animation-duration 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock springboard-show-duration 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock springboard-hide-duration 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.finder DisableAllAnimations 2>/dev/null || true)",
+            "(/usr/bin/defaults delete -g NSAutomaticWindowAnimationsEnabled 2>/dev/null || true)",
+            "(/usr/bin/defaults delete -g NSWindowResizeTime 2>/dev/null || true)",
+            "(/usr/bin/defaults delete -g QLPanelAnimationDuration 2>/dev/null || true)",
+            "(/usr/bin/killall Dock 2>/dev/null || true)",
+            "(/usr/bin/killall Finder 2>/dev/null || true)"
+        ]
+        let res = await runProcess(executable: "/bin/sh", arguments: ["-c", cmds.joined(separator: " && ")], timeoutSeconds: 8.0)
+        if res.exitCode != 0 {
+            throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "defaults delete failed" : res.stderr)
+        }
+    }
+
     public static func shaderCacheDirectories() -> [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [
@@ -745,16 +1077,16 @@ public enum SystemAccess {
 
     // MARK: - Privileged Actions (macOS Admin Prompt)
 
-    private static func shellSingleQuote(_ str: String) -> String {
+    public static func shellSingleQuote(_ str: String) -> String {
         "'" + str.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func runPrivilegedShell(_ script: String) async throws {
+    public static func runPrivilegedShell(_ script: String) async throws {
         let escapedForAppleScript = script
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let appleScript = "do shell script \"\(escapedForAppleScript)\" with administrator privileges"
-        let res = await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", appleScript], timeoutSeconds: 120.0)
+        let res = await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", appleScript], timeoutSeconds: 180.0)
         if res.exitCode != 0 {
             let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             if msg.contains("-128") || msg.localizedCaseInsensitiveContains("User canceled") {

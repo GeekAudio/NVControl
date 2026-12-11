@@ -550,3 +550,141 @@ public enum TelemetryParsers {
         return cleaned
     }
 }
+
+public enum S3MachineProfile: String, Equatable, Sendable {
+    case laptopMux = "laptop_mux"
+    case laptopDgpuOnly = "laptop_dgpu_only"
+    case desktopExternal = "desktop_external"
+    case unknown = "unknown"
+}
+
+public struct S3SleepStatus: Equatable, Sendable {
+    public var deepIdleSupported: Bool?
+    public var hibernatemode: Int?
+    public var standby: Int?
+    public var autopoweroff: Int?
+    public var powernap: Int?
+    public var proximitywake: Int?
+    public var gpuAcpiPath: String
+    public var hasAcpiEdpMux: Bool
+    public var hasActiveIGpu: Bool
+    public var s3FixBootArgActive: Bool
+    public var legacyLoqS3BootArgActive: Bool
+    public var nopmBootArgActive: Bool
+    public var nvrmKextSupportsS3Fix: Bool
+    public var installedNvrmVersion: String
+    public var installedNvrmFbVersion: String
+
+    public init(
+        deepIdleSupported: Bool? = nil,
+        hibernatemode: Int? = nil,
+        standby: Int? = nil,
+        autopoweroff: Int? = nil,
+        powernap: Int? = nil,
+        proximitywake: Int? = nil,
+        gpuAcpiPath: String = "",
+        hasAcpiEdpMux: Bool = false,
+        hasActiveIGpu: Bool = false,
+        s3FixBootArgActive: Bool = false,
+        legacyLoqS3BootArgActive: Bool = false,
+        nopmBootArgActive: Bool = false,
+        nvrmKextSupportsS3Fix: Bool = false,
+        installedNvrmVersion: String = "",
+        installedNvrmFbVersion: String = ""
+    ) {
+        self.deepIdleSupported = deepIdleSupported
+        self.hibernatemode = hibernatemode
+        self.standby = standby
+        self.autopoweroff = autopoweroff
+        self.powernap = powernap
+        self.proximitywake = proximitywake
+        self.gpuAcpiPath = gpuAcpiPath
+        self.hasAcpiEdpMux = hasAcpiEdpMux
+        self.hasActiveIGpu = hasActiveIGpu
+        self.s3FixBootArgActive = s3FixBootArgActive
+        self.legacyLoqS3BootArgActive = legacyLoqS3BootArgActive
+        self.nopmBootArgActive = nopmBootArgActive
+        self.nvrmKextSupportsS3Fix = nvrmKextSupportsS3Fix
+        self.installedNvrmVersion = installedNvrmVersion
+        self.installedNvrmFbVersion = installedNvrmFbVersion
+    }
+
+    public var driverReleaseKey: String {
+        if !installedNvrmFbVersion.isEmpty {
+            return installedNvrmFbVersion
+        }
+        return installedNvrmVersion
+    }
+
+    public var profileKind: S3MachineProfile {
+        if hasAcpiEdpMux {
+            return .laptopMux
+        }
+        if !gpuAcpiPath.isEmpty {
+            return hasActiveIGpu ? .desktopExternal : .laptopDgpuOnly
+        }
+        return .unknown
+    }
+
+    public var anyS3FixBootArgActive: Bool {
+        s3FixBootArgActive || legacyLoqS3BootArgActive
+    }
+
+    public var isPmsetS3Optimized: Bool {
+        hibernatemode == 0
+            && (standby == nil || standby == 0)
+            && (autopoweroff == nil || autopoweroff == 0)
+            && (powernap == nil || powernap == 0)
+    }
+}
+
+public struct MacOSUISmoothnessStatus: Equatable, Sendable {
+    public var dockAutohideDelay: Double?
+    public var dockAutohideTimeModifier: Double?
+    public var dockExposeDuration: Double?
+    public var springboardShowDuration: Double?
+    public var springboardHideDuration: Double?
+    public var finderDisableAnimations: Bool?
+    public var automaticWindowAnimations: Bool?
+    public var windowResizeTime: Double?
+    public var qlPanelAnimationDuration: Double?
+
+    public init(
+        dockAutohideDelay: Double? = nil,
+        dockAutohideTimeModifier: Double? = nil,
+        dockExposeDuration: Double? = nil,
+        springboardShowDuration: Double? = nil,
+        springboardHideDuration: Double? = nil,
+        finderDisableAnimations: Bool? = nil,
+        automaticWindowAnimations: Bool? = nil,
+        windowResizeTime: Double? = nil,
+        qlPanelAnimationDuration: Double? = nil
+    ) {
+        self.dockAutohideDelay = dockAutohideDelay
+        self.dockAutohideTimeModifier = dockAutohideTimeModifier
+        self.dockExposeDuration = dockExposeDuration
+        self.springboardShowDuration = springboardShowDuration
+        self.springboardHideDuration = springboardHideDuration
+        self.finderDisableAnimations = finderDisableAnimations
+        self.automaticWindowAnimations = automaticWindowAnimations
+        self.windowResizeTime = windowResizeTime
+        self.qlPanelAnimationDuration = qlPanelAnimationDuration
+    }
+
+    public var appliedCount: Int {
+        var count = 0
+        if let v = dockAutohideDelay, v <= 0.01 { count += 1 }
+        if let v = dockAutohideTimeModifier, v <= 0.2 { count += 1 }
+        if let v = dockExposeDuration, v <= 0.15 { count += 1 }
+        if let v = springboardShowDuration, v <= 0.12 { count += 1 }
+        if let v = springboardHideDuration, v <= 0.12 { count += 1 }
+        if finderDisableAnimations == true { count += 1 }
+        if automaticWindowAnimations == false { count += 1 }
+        if let v = windowResizeTime, v <= 0.01 { count += 1 }
+        if let v = qlPanelAnimationDuration, v <= 0.01 { count += 1 }
+        return count
+    }
+
+    public var isFullyOptimized: Bool { appliedCount == 9 }
+    public var hasAnyApplied: Bool { appliedCount > 0 }
+}

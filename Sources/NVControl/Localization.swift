@@ -205,6 +205,7 @@ struct L10n: Sendable {
         case "aspm": return "PCIe ASPM L1 链路节能"
         case "nvrm-noflip": return "安全 Copy-Path 扫描输出（-nvrmnoflip）"
         case "nvrm-settle": return "Turing 固件初始化延迟（nvrmsettle）"
+        case "nvrm-s3-fix": return "S3 唤醒后恢复显示（nvrms3fix=1）"
         case "nvrm-nopm": return "关闭睡眠/电源管理挂钩（-nvrmnopm）"
         case "multigpu": return "多 NVIDIA GPU 支持（实验性）"
         default: return d.title
@@ -279,6 +280,7 @@ struct L10n: Sendable {
         case "aspm": return "在显卡插槽上启用 PCIe ASPM L1（台式机建议保持默认，避免空闲掉卡）。"
         case "nvrm-noflip": return "让 WindowServer 保持安全 copy 路径而非 zero-copy flip，用于修复光标闪烁或 60 秒后黑屏。"
         case "nvrm-settle": return "增加点亮屏幕前的固件等待时间（ms）；Turing 反复出现 AppleKeyStore 错误时可设为 10000 ms。"
+        case "nvrm-s3-fix": return "从 S3 唤醒时等待 PCIe D0 稳定，并恢复 ACPI eDP MUX 和显示器的 EDID 与热插拔状态。需要已应用 S3-eDP-Wake-Fix 补丁的 NVRM。"
         case "nvrm-nopm": return "在睡眠/唤醒后丢失显示的台式机上，将 NVRM 移出 macOS 电源管理树。"
         case "multigpu": return "同时为多张 NVIDIA 显卡初始化硬件加速。"
         default: return d.subtitle
@@ -315,6 +317,8 @@ struct L10n: Sendable {
             return "适用于 Turing、256 MB Small-BAR 或混合显卡笔记本闪屏问题的官方方案。"
         case "nvrm-settle":
             return "对启动时卡在 AppleKeyStore 的 GTX 16 / RTX 20（Turing）尤为重要。"
+        case "nvrm-s3-fix":
+            return "适用于带 ACPI MUX 或仅配独显的笔记本，以及使用 DP/HDMI 外接显示器的台式机。"
         case "nvrm-nopm":
             return "适合使用 Turing / Ampere / Blackwell 且睡眠唤醒异常的台式机。"
         default:
@@ -386,6 +390,9 @@ struct L10n: Sendable {
 
     func errorDetail(_ error: Error) -> String {
         guard isZH else { return error.localizedDescription }
+        if let installError = error as? S3KextInstallError {
+            return s3ErrorDetail(installError)
+        }
         guard let validation = error as? ConfigValidationError else {
             return error.localizedDescription
         }
@@ -421,5 +428,58 @@ struct L10n: Sendable {
 
         let title = DriverCatalog.all.first { $0.title == setting }.map(settingTitle) ?? setting
         return "\(title)：\(detail)"
+    }
+
+    func s3InstallStatus(_ stage: S3KextInstallStage, version: String, progress: Double?) -> String {
+        switch stage {
+        case .checkingRelease:
+            let suffix = version.isEmpty ? "" : " (v\(version))"
+            return t("第 1/6 步 · 正在查找匹配的 S3 版本\(suffix)…",
+                     "Step 1/6: Checking matching S3 release\(suffix)…")
+        case let .downloading(received, total, bytesPerSec):
+            let receivedMiB = Double(received) / 1_048_576
+            let speed = bytesPerSec / 1_048_576
+            if let progress {
+                return String(
+                    format: t("第 2/6 步 · 正在下载 %.1f / %.1f MiB（%d%% · %.1f MiB/s）",
+                              "Step 2/6: Downloading %.1f / %.1f MiB (%d%% · %.1f MiB/s)"),
+                    receivedMiB, Double(total) / 1_048_576, Int((progress * 100).rounded()), speed
+                )
+            }
+            return String(
+                format: t("第 2/6 步 · 正在下载 %.1f MiB（%.1f MiB/s）",
+                          "Step 2/6: Downloading %.1f MiB (%.1f MiB/s)"),
+                receivedMiB, speed
+            )
+        case .verifyingChecksum:
+            return t("第 3/6 步 · 正在校验压缩包的 SHA-256…", "Step 3/6: Verifying archive SHA-256…")
+        case .extracting:
+            return t("第 4/6 步 · 正在解压并验证 Kext 签名…", "Step 4/6: Extracting and verifying kext signatures…")
+        case .preflightCheck:
+            return t("第 5/6 步 · 正在检查 AuxKC 和驱动兼容性…", "Step 5/6: Checking AuxKC and driver compatibility…")
+        case .installingPrivileged:
+            return t("第 6/6 步 · 等待管理员授权并重建 AuxKC（约需 15–45 秒）…",
+                     "Step 6/6: Authorizing and rebuilding AuxKC (about 15–45 seconds)…")
+        }
+    }
+
+    private func s3ErrorDetail(_ error: S3KextInstallError) -> String {
+        switch error {
+        case let .unsupportedDriverVersion(version):
+            let label = version.isEmpty ? "未知" : "v\(version)"
+            return "找不到适用于当前驱动（\(label)）的 S3-eDP-Wake-Fix 安装包。"
+        case .invalidReleaseData:
+            return "无法解析 GitHub 上的 S3-eDP-Wake-Fix 发布信息。"
+        case let .downloadFailed(detail):
+            return "下载失败：\(detail)"
+        case let .checksumMismatch(expected, actual):
+            return "S3 Kext 压缩包的 SHA-256 校验失败（预期 \(expected.prefix(12))…，实际 \(actual.prefix(12))…）。"
+        case .missingInstallerInArchive:
+            return "S3-eDP-Wake-Fix 压缩包缺少 kit.json 或所需的 Kext。"
+        case let .preflightFailed(output):
+            return "安装前检查未通过：\n\(output)"
+        case let .installFailed(detail):
+            return "S3 Kext 安装失败：\(detail)"
+        }
     }
 }
