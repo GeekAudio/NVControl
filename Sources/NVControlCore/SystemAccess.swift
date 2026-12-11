@@ -821,41 +821,45 @@ public enum SystemAccess {
             } else if vendorId == 0x10de {
                 if let path = IORegistryEntryCreateCFProperty(entry, "acpi-path" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String {
                     gpuAcpiPath = path
-                }
-                var childIter: io_iterator_t = 0
-                if IORegistryEntryGetChildIterator(entry, "IOACPIPlane", &childIter) == KERN_SUCCESS, childIter != 0 {
-                    defer { IOObjectRelease(childIter) }
-                    while case let child = IOIteratorNext(childIter), child != 0 {
-                        defer { IOObjectRelease(child) }
-                        var nameBuf = io_name_t(
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-                        )
-                        if IORegistryEntryGetName(child, &nameBuf) == KERN_SUCCESS {
-                            let childName = withUnsafePointer(to: &nameBuf) {
-                                $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<io_name_t>.size) {
-                                    String(cString: $0)
+                    let acpiEntry = IORegistryEntryFromPath(kIOMainPortDefault, path)
+                    if acpiEntry != 0 {
+                        defer { IOObjectRelease(acpiEntry) }
+                        var childIter: io_iterator_t = 0
+                        if IORegistryEntryGetChildIterator(acpiEntry, "IOACPIPlane", &childIter) == KERN_SUCCESS, childIter != 0 {
+                            defer { IOObjectRelease(childIter) }
+                            while case let child = IOIteratorNext(childIter), child != 0 {
+                                defer { IOObjectRelease(child) }
+                                var nameBuf = io_name_t(
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                                    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+                                )
+                                if IORegistryEntryGetName(child, &nameBuf) == KERN_SUCCESS {
+                                    let childName = withUnsafePointer(to: &nameBuf) {
+                                        $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<io_name_t>.size) {
+                                            String(cString: $0)
+                                        }
+                                    }
+                                    if childName.hasPrefix("LCD") || childName.hasPrefix("EDP") || childName.hasPrefix("PNL") {
+                                        hasAcpiEdpMux = true
+                                    }
                                 }
-                            }
-                            if childName.hasPrefix("LCD") || childName.hasPrefix("EDP") || childName.hasPrefix("PNL") {
-                                hasAcpiEdpMux = true
-                            }
-                        }
-                        if !hasAcpiEdpMux,
-                           let adrProp = IORegistryEntryCreateCFProperty(child, "_ADR" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() {
-                            if let num = adrProp as? NSNumber {
-                                if (num.uint64Value & 0x0F00) == 0x0400 {
-                                    hasAcpiEdpMux = true
-                                }
-                            } else if let data = adrProp as? Data, let adrVal = readLittleEndianUInt32(data) {
-                                if (adrVal & 0x0F00) == 0x0400 {
-                                    hasAcpiEdpMux = true
+                                if !hasAcpiEdpMux,
+                                   let adrProp = IORegistryEntryCreateCFProperty(child, "_ADR" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() {
+                                    if let num = adrProp as? NSNumber {
+                                        if (num.uint64Value & 0x0F00) == 0x0400 {
+                                            hasAcpiEdpMux = true
+                                        }
+                                    } else if let data = adrProp as? Data, let adrVal = readLittleEndianUInt32(data) {
+                                        if (adrVal & 0x0F00) == 0x0400 {
+                                            hasAcpiEdpMux = true
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1082,7 +1086,7 @@ public enum SystemAccess {
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let appleScript = "do shell script \"\(escapedForAppleScript)\" with administrator privileges"
-        let res = await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", appleScript], timeoutSeconds: 120.0)
+        let res = await runProcess(executable: "/usr/bin/osascript", arguments: ["-e", appleScript], timeoutSeconds: 180.0)
         if res.exitCode != 0 {
             let msg = res.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
             if msg.contains("-128") || msg.localizedCaseInsensitiveContains("User canceled") {

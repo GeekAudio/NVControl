@@ -449,12 +449,37 @@ struct PerformanceView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(NVTheme.warning)
 
-                            HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 6) {
                                 if viewModel.isInstallingS3Kexts {
-                                    ProgressView().controlSize(.small)
-                                    Text(viewModel.s3InstallStageText ?? l.t("Đang cài Kext S3...", "Installing S3 Kexts..."))
-                                        .font(.system(size: 11.5))
+                                    HStack(spacing: 10) {
+                                        if let progress = viewModel.s3InstallProgress {
+                                            ProgressView(value: progress)
+                                                .progressViewStyle(.linear)
+                                                .tint(NVTheme.accent)
+                                                .frame(maxWidth: 260)
+                                        } else {
+                                            ProgressView()
+                                                .progressViewStyle(.linear)
+                                                .tint(NVTheme.accent)
+                                                .frame(maxWidth: 260)
+                                        }
+                                        Button {
+                                            viewModel.cancelS3KextInstall()
+                                        } label: {
+                                            Text(l.t("Hủy", "Cancel"))
+                                                .font(.system(size: 11, weight: .medium))
+                                                .foregroundStyle(NVTheme.textSecondary)
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 3)
+                                                .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                                .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    Text(viewModel.s3InstallStageText ?? l.t("Đang xử lý...", "Working..."))
+                                        .font(.system(size: 11.5, design: .monospaced))
                                         .foregroundStyle(NVTheme.textSecondary)
+                                        .monospacedDigit()
                                 } else {
                                     let verSuffix = s3.driverReleaseKey.isEmpty ? "" : " (v\(s3.driverReleaseKey))"
                                     Button {
@@ -472,6 +497,41 @@ struct PerformanceView: View {
                                         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.38), lineWidth: 1))
                                     }
                                     .buttonStyle(.plain)
+
+                                    if let errDetail = viewModel.s3InstallErrorDetail, !errDetail.isEmpty {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(spacing: 8) {
+                                                Text(l.t("Chi tiết lỗi cài Kext S3:", "S3 Kext Install Error:"))
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                    .foregroundStyle(NVTheme.danger)
+                                                Spacer()
+                                                Button {
+                                                    viewModel.copyS3InstallError()
+                                                } label: {
+                                                    Label(l.t("Copy lỗi", "Copy Error"), systemImage: "doc.on.doc")
+                                                        .font(.system(size: 10.5, weight: .medium))
+                                                        .foregroundStyle(NVTheme.textPrimary)
+                                                }
+                                                .buttonStyle(.plain)
+                                                Button {
+                                                    viewModel.s3InstallErrorDetail = nil
+                                                } label: {
+                                                    Image(systemName: "xmark")
+                                                        .font(.system(size: 10, weight: .semibold))
+                                                        .foregroundStyle(NVTheme.textSecondary)
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                            Text(errDetail)
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(NVTheme.textSecondary)
+                                                .textSelection(.enabled)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                        .padding(10)
+                                        .background(NVTheme.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(NVTheme.danger.opacity(0.28), lineWidth: 1))
+                                    }
                                 }
                             }
                             .padding(.top, 2)

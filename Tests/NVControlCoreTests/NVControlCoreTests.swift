@@ -895,4 +895,149 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertTrue(full.hasAnyApplied)
         XCTAssertTrue(full.isFullyOptimized)
     }
+
+    func testS3NativeInstallerMachOUUIDAuxKCPreflightAndScriptV2() throws {
+        // 1. Version 2.0 parsing beats 1.6.5
+        let v2 = try XCTUnwrap(AppVersion(parsing: "v2.0"))
+        let v165 = try XCTUnwrap(AppVersion(parsing: "1.6.5"))
+        XCTAssertTrue(v2 > v165)
+
+        // 2. Fallback from 3.4.1 -> v0.4.2-v3.4
+        let relJSON = """
+        [
+          {
+            "tag_name": "v0.4.2-v3.4",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.4.2-v3.4.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.2-v3.4/S3-eDP-Wake-Fix-0.4.2-v3.4.zip"},
+              {"name": "S3-eDP-Wake-Fix-0.4.2-v3.4.SHA256SUMS", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.2-v3.4/S3-eDP-Wake-Fix-0.4.2-v3.4.SHA256SUMS"}
+            ]
+          }
+        ]
+        """
+        let picked = try S3KextInstaller.selectReleaseAsset(releasesData: Data(relJSON.utf8), driverVersion: "3.4.1")
+        XCTAssertEqual(picked.tagName, "v0.4.2-v3.4")
+
+        // 3. Synthetic x86_64 Mach-O LC_UUID parsing
+        var macho = Data(count: 56)
+        func putU32(_ offset: Int, _ val: UInt32) {
+            macho[offset] = UInt8(val & 0xff)
+            macho[offset + 1] = UInt8((val >> 8) & 0xff)
+            macho[offset + 2] = UInt8((val >> 16) & 0xff)
+            macho[offset + 3] = UInt8((val >> 24) & 0xff)
+        }
+        putU32(0, 0xfeedfacf) // MH_MAGIC_64
+        putU32(4, 0x01000007) // CPU_TYPE_X86_64
+        putU32(16, 1)         // ncmds = 1
+        putU32(20, 24)        // sizeofcmds = 24
+        putU32(32, 0x1B)      // LC_UUID
+        putU32(36, 24)        // cmdsize = 24
+        let expectedUUIDBytes: [UInt8] = [
+            0x2C, 0xDC, 0x7E, 0xB0, 0x07, 0x39, 0x3C, 0x67,
+            0xAE, 0x0B, 0x5E, 0xAC, 0xB7, 0xAB, 0x7F, 0x74
+        ]
+        macho.replaceSubrange(40..<56, with: expectedUUIDBytes)
+        let tmpRoot = FileManager.default.temporaryDirectory.appendingPathComponent("s3-v2-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tmpRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmpRoot) }
+        let binURL = tmpRoot.appendingPathComponent("macho")
+        try macho.write(to: binURL)
+        XCTAssertEqual(try S3KextInstaller.readMachOUUID(at: binURL), "2CDC7EB0-0739-3C67-AE0B-5EACB7AB7F74")
+
+        // 4. AuxKC inventory parsing preserves empty-UUID entries like AppleMobileDevice
+        let auxText = """
+        Extension Information:
+        com.nullmoth.NVRM\t3.4.1\t\(tmpRoot.path)/NVRM.kext\t(11111111-1111-1111-1111-111111111111)
+        com.nullmoth.NVRMFB\t3.4.1\t\(tmpRoot.path)/NVRMFB.kext\t(22222222-2222-2222-2222-222222222222)
+        com.nullmoth.NVAccel\t3.4.1\t/Library/Extensions/NVAccel.kext\t(33333333-3333-3333-3333-333333333333)
+        com.nullmoth.NVRMAGDC\t3.4\t/Library/Extensions/NVRMAGDC.kext\t(44444444-4444-4444-4444-444444444444)
+        com.apple.driver.AppleMobileDevice\t4.0\t/Library/Apple/System/Library/Extensions/AppleMobileDevice.kext\t
+        """
+        let aux = S3KextInstaller.parseAuxKCInventory(auxText)
+        XCTAssertEqual(aux.count, 5)
+        XCTAssertEqual(aux["com.apple.driver.AppleMobileDevice"]?.uuid, "")
+        XCTAssertEqual(aux["com.nullmoth.NVRM"]?.uuid, "11111111-1111-1111-1111-111111111111")
+
+        // 5. kit.json parsing (supports both string and [String] companion UUIDs) + preflight pass across different 3.4 UUIDs
+        let kitJSON = """
+        {
+          "name": "S3-eDP-Wake-Fix",
+          "version": "0.4.2-v3.4",
+          "kexts": {
+            "NVRM": {
+              "version": "3.4",
+              "stock_uuid": "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA",
+              "uuid": "2CDC7EB0-0739-3C67-AE0B-5EACB7AB7F74",
+              "binary_sha256": "deadbeef",
+              "plist_sha256": "cafebabe"
+            },
+            "NVRMFB": {
+              "version": "3.4",
+              "stock_uuid": "BBBBBBBB-BBBB-BBBB-BBBB-BBBBBBBBBBBB",
+              "uuid": "C6F5A19E-84AB-3FEF-B802-199C43C38D20",
+              "binary_sha256": "deadbeef2",
+              "plist_sha256": "cafebabe2"
+            }
+          },
+          "companions": {
+            "com.nullmoth.NVAccel": ["3.4", ["20319D46-7154-352A-8E6F-2393827EE18C", "231CCBCC-AF80-305A-ABE0-DCF56891FB2D"]],
+            "com.nullmoth.NVRMAGDC": ["3.4", "CABCC0C3-4E64-3C29-8A6F-B39CFF5335D2"]
+          }
+        }
+        """
+        let manifest = try S3KextInstaller.parseKitJSON(Data(kitJSON.utf8))
+        for (name, uid) in [("NVRM", "11111111-1111-1111-1111-111111111111"), ("NVRMFB", "22222222-2222-2222-2222-222222222222")] {
+            let b = tmpRoot.appendingPathComponent("\(name).kext/Contents/MacOS", isDirectory: true)
+            try FileManager.default.createDirectory(at: b, withIntermediateDirectories: true)
+            try Data("bin".utf8).write(to: b.appendingPathComponent(name))
+            try Data("plist".utf8).write(to: tmpRoot.appendingPathComponent("\(name).kext/Contents/Info.plist"))
+            _ = uid
+        }
+
+        let summary = try S3KextInstaller.evaluatePreflight(
+            manifest: manifest,
+            machine: "x86_64",
+            darwinMajor: 25,
+            macosDescription: "macOS 26 (25G342), x86_64",
+            auxEntries: aux,
+            extensionsRoot: tmpRoot,
+            readUUID: { url in
+                url.lastPathComponent == "NVRM" ? "11111111-1111-1111-1111-111111111111" : "22222222-2222-2222-2222-222222222222"
+            },
+            computeDigest: { _ in "other" }
+        )
+        XCTAssertFalse(summary.alreadyPatched)
+        XCTAssertEqual(summary.kextsToUpdate, ["NVRM", "NVRMFB"])
+
+        // Incompatible companion branch must fail
+        var badAux = aux
+        badAux["com.nullmoth.NVAccel"] = S3AuxKCEntry(identifier: "com.nullmoth.NVAccel", version: "3.2", path: "/Library/Extensions/NVAccel.kext", uuid: "3333")
+        XCTAssertThrowsError(try S3KextInstaller.evaluatePreflight(
+            manifest: manifest,
+            machine: "x86_64",
+            darwinMajor: 25,
+            macosDescription: "macOS 26 (25G342), x86_64",
+            auxEntries: badAux,
+            extensionsRoot: tmpRoot,
+            readUUID: { _ in "11111111-1111-1111-1111-111111111111" },
+            computeDigest: { _ in "other" }
+        ))
+
+        // 6. Generated shell script passes --allow-missing-kdk, --volume-root /, --kernel, and rollback trap
+        let script = S3KextInstaller.generateAtomicInstallScript(
+            kitDir: tmpRoot,
+            manifest: manifest,
+            kextsToUpdate: ["NVRM", "NVRMFB"],
+            auxEntries: Array(aux.values),
+            newBootArgs: "-v keepsyms=1 nvrms3fix=1",
+            hasSystemKernel: true
+        )
+        XCTAssertTrue(script.contains("'--allow-missing-kdk'"))
+        XCTAssertTrue(script.contains("'--volume-root' '/'"))
+        XCTAssertTrue(script.contains("'--kernel' '/System/Library/Kernels/kernel'"))
+        XCTAssertTrue(script.contains("AppleMobileDevice.kext"))
+        XCTAssertTrue(script.contains("trap cleanup EXIT"))
+        XCTAssertTrue(script.contains("nvram 'boot-args=-v keepsyms=1 nvrms3fix=1'"))
+    }
 }

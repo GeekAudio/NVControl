@@ -196,6 +196,9 @@ final class AppViewModel {
     var isUpdatingS3Pmset: Bool = false
     var isInstallingS3Kexts: Bool = false
     var s3InstallStageText: String?
+    var s3InstallProgress: Double?
+    var s3InstallErrorDetail: String?
+    private var s3InstallTask: Task<Void, Never>?
     var macOSSmoothness: MacOSUISmoothnessStatus = MacOSUISmoothnessStatus()
     var isUpdatingMacOSSmoothness: Bool = false
     var liveColorTone: LiveColorTone = LiveColorTone()
@@ -753,42 +756,134 @@ final class AppViewModel {
 
     func installMatchingS3Kexts() async {
         guard !isInstallingS3Kexts else { return }
+        s3InstallTask?.cancel()
+        s3InstallErrorDetail = nil
         isInstallingS3Kexts = true
         let ver = s3Status.driverReleaseKey
         let verLabel = ver.isEmpty ? "" : " (v\(ver))"
+        s3InstallProgress = nil
         s3InstallStageText = l10n.t(
-            "Đang tải, kiểm tra SHA-256 & cài 2 kext NVRM + NVRMFB\(verLabel)...",
-            "Downloading, verifying SHA-256 & installing NVRM + NVRMFB\(verLabel)..."
+            "Bước 1/6: Đang kiểm tra bản phát hành S3 phù hợp\(verLabel)...",
+            "Step 1/6: Checking matching S3 release\(verLabel)..."
         )
-        defer {
-            isInstallingS3Kexts = false
-            s3InstallStageText = nil
-        }
-        do {
-            let result = try await S3KextInstaller.downloadVerifyAndInstall(
-                driverVersion: ver,
-                currentBootArgs: rawBootArgs,
-                enableBootArgIfMissing: true
-            )
-            await reloadConfigAndSystem()
-            if result.alreadyPatched && !result.bootArgAdded {
-                showToast(
-                    l10n.t("Bộ kext S3 (\(result.releaseTag)) đã được cài sẵn và nvrms3fix đã bật.",
-                           "S3 kexts (\(result.releaseTag)) are already installed and nvrms3fix is active."),
+
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.isInstallingS3Kexts = false
+                self.s3InstallStageText = nil
+                self.s3InstallProgress = nil
+                self.s3InstallTask = nil
+            }
+            do {
+                let result = try await S3KextInstaller.downloadVerifyAndInstall(
+                    driverVersion: ver,
+                    currentBootArgs: self.rawBootArgs,
+                    enableBootArgIfMissing: true,
+                    onProgress: { [weak self] stage in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.isInstallingS3Kexts else { return }
+                            self.applyS3ProgressStage(stage, verLabel: verLabel)
+                        }
+                    }
+                )
+                await self.reloadConfigAndSystem()
+                if result.alreadyPatched && !result.bootArgAdded {
+                    self.showToast(
+                        self.l10n.t("Bộ kext S3 (\(result.releaseTag)) đã được cài sẵn và nvrms3fix đã bật.",
+                                    "S3 kexts (\(result.releaseTag)) are already installed and nvrms3fix is active."),
+                        isError: false
+                    )
+                } else {
+                    let argNoteVi = result.bootArgAdded ? " và tự bật nvrms3fix=1" : ""
+                    let argNoteEn = result.bootArgAdded ? " and enabled nvrms3fix=1" : ""
+                    self.showToast(
+                        self.l10n.t("Đã cài xong NVRM.kext + NVRMFB.kext (\(result.releaseTag)) vào AuxKC\(argNoteVi). Khởi động lại máy để kích hoạt Sleep S3.",
+                                    "Installed NVRM.kext + NVRMFB.kext (\(result.releaseTag)) into AuxKC\(argNoteEn). Reboot to activate S3 wake recovery."),
+                        isError: false
+                    )
+                }
+            } catch is CancellationError {
+                self.showToast(
+                    self.l10n.t("Đã hủy tải/cài Kext S3.", "Cancelled S3 kext download/installation."),
                     isError: false
+                )
+            } catch {
+                let detail = error.localizedDescription
+                self.s3InstallErrorDetail = detail
+                self.showToast(detail, isError: true)
+            }
+        }
+        s3InstallTask = task
+        await task.value
+    }
+
+    @MainActor
+    private func applyS3ProgressStage(_ stage: S3KextInstallStage, verLabel: String) {
+        switch stage {
+        case .checkingRelease:
+            s3InstallProgress = nil
+            s3InstallStageText = l10n.t(
+                "Bước 1/6: Đang kiểm tra bản phát hành S3\(verLabel)...",
+                "Step 1/6: Checking matching S3 release\(verLabel)..."
+            )
+        case let .downloading(received, total, bytesPerSec):
+            let recMB = Double(received) / (1024.0 * 1024.0)
+            let speedMB = bytesPerSec / (1024.0 * 1024.0)
+            if total > 0 {
+                let totMB = Double(total) / (1024.0 * 1024.0)
+                let fraction = min(1.0, max(0.0, Double(received) / Double(total)))
+                let pct = Int((fraction * 100.0).rounded())
+                s3InstallProgress = fraction
+                s3InstallStageText = l10n.t(
+                    String(format: "Bước 2/6: Đang tải %.1f / %.1f MB (%d%% · %.1f MB/s)...", recMB, totMB, pct, speedMB),
+                    String(format: "Step 2/6: Downloading %.1f / %.1f MB (%d%% · %.1f MB/s)...", recMB, totMB, pct, speedMB)
                 )
             } else {
-                let argNoteVi = result.bootArgAdded ? " và tự bật nvrms3fix=1" : ""
-                let argNoteEn = result.bootArgAdded ? " and enabled nvrms3fix=1" : ""
-                showToast(
-                    l10n.t("Đã cài xong NVRM.kext + NVRMFB.kext (\(result.releaseTag)) vào AuxKC\(argNoteVi). Khởi động lại máy để kích hoạt Sleep S3.",
-                           "Installed NVRM.kext + NVRMFB.kext (\(result.releaseTag)) into AuxKC\(argNoteEn). Reboot to activate S3 wake recovery."),
-                    isError: false
+                s3InstallProgress = nil
+                s3InstallStageText = l10n.t(
+                    String(format: "Bước 2/6: Đang tải %.1f MB (%.1f MB/s)...", recMB, speedMB),
+                    String(format: "Step 2/6: Downloading %.1f MB (%.1f MB/s)...", recMB, speedMB)
                 )
             }
-        } catch {
-            showToast(error.localizedDescription, isError: true)
+        case .verifyingChecksum:
+            s3InstallProgress = 1.0
+            s3InstallStageText = l10n.t(
+                "Bước 3/6: Đang kiểm tra SHA-256 của gói kext...",
+                "Step 3/6: Verifying archive SHA-256..."
+            )
+        case .extracting:
+            s3InstallProgress = nil
+            s3InstallStageText = l10n.t(
+                "Bước 4/6: Đang giải nén & kiểm tra chữ ký kext...",
+                "Step 4/6: Extracting & verifying kext signatures..."
+            )
+        case .preflightCheck:
+            s3InstallProgress = nil
+            s3InstallStageText = l10n.t(
+                "Bước 5/6: Đang kiểm tra tương thích AuxKC & driver...",
+                "Step 5/6: Checking AuxKC & driver compatibility..."
+            )
+        case .installingPrivileged:
+            s3InstallProgress = nil
+            s3InstallStageText = l10n.t(
+                "Bước 6/6: Nhập mật khẩu Admin & đang rebuild AuxKC (có thể mất 15–45s)...",
+                "Step 6/6: Enter Admin password & rebuilding AuxKC (may take 15–45s)..."
+            )
+            NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    func cancelS3KextInstall() {
+        s3InstallTask?.cancel()
+    }
+
+    func copyS3InstallError() {
+        guard let detail = s3InstallErrorDetail, !detail.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(detail, forType: .string)
+        showToast(l10n.t("Đã copy chi tiết lỗi.", "Copied error details."), isError: false)
     }
 
     func setNullMothGameModeEnabled(_ enabled: Bool) async {
