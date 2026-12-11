@@ -80,13 +80,28 @@ final class AppViewModel {
     private static let lastUpdateCheckKey = "NVControl.lastUpdateCheckTimestamp"
     private static let autoUpdateIntervalSec: TimeInterval = 12 * 3600
 
-    var selectedTab: SidebarTab = .dashboard
+    var selectedTab: SidebarTab = .dashboard {
+        didSet {
+            guard selectedTab != oldValue else { return }
+            if selectedTab == .performance {
+                Task { await loadShaderCacheSizeIfNeeded() }
+            } else if selectedTab == .system {
+                Task { await loadSystemDiagnosticsIfNeeded() }
+            }
+        }
+    }
     var selectedChart: ChartMetric = .temp
     var performanceSearchText: String = ""
 
     var language: AppLanguage {
         didSet {
             UserDefaults.standard.set(language.rawValue, forKey: Self.langKey)
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("io.github.xnpty.NVControl.prefsChanged"),
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
         }
     }
 
@@ -95,6 +110,12 @@ final class AppViewModel {
             UserDefaults.standard.set(menuBarMode.rawValue, forKey: Self.menuModeKey)
             pushMenuBarUpdateIfNeeded()
             updatePollingActivity()
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("io.github.xnpty.NVControl.prefsChanged"),
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
         }
     }
 
@@ -107,6 +128,12 @@ final class AppViewModel {
             } else {
                 stop()
             }
+            DistributedNotificationCenter.default().postNotificationName(
+                Notification.Name("io.github.xnpty.NVControl.prefsChanged"),
+                object: nil,
+                userInfo: nil,
+                deliverImmediately: true
+            )
         }
     }
 
@@ -162,6 +189,8 @@ final class AppViewModel {
     var kernel: KernelTelemetry = KernelTelemetry()
     var liveControls: LiveKernelControls = LiveKernelControls()
     var liveZink: LiveZinkControls = LiveZinkControls()
+    var gameModeStatus: NullMothGameModeStatus = NullMothGameModeStatus()
+    var isTogglingGameMode: Bool = false
     var liveColorTone: LiveColorTone = LiveColorTone()
     var history: [TelemetrySample] = []
 
@@ -175,6 +204,8 @@ final class AppViewModel {
     // UI state
     var showReviewSheet: Bool = false
     var isApplying: Bool = false
+    var hasLoadedSystemDiagnostics: Bool = false
+    var hasLoadedShaderCacheSize: Bool = false
     var bannerMessage: String? = nil
     var bannerIsError: Bool = false
 
@@ -625,17 +656,40 @@ final class AppViewModel {
         }
     }
 
+    func setNullMothGameModeEnabled(_ enabled: Bool) async {
+        guard !isTogglingGameMode else { return }
+        isTogglingGameMode = true
+        defer { isTogglingGameMode = false }
+        do {
+            try await SystemAccess.setNullMothGameModeEnabled(enabled, currentConfText: rawConfText)
+            await reloadConfigAndSystem()
+            showToast(
+                enabled
+                    ? l10n.t("Đã bật lại NullMoth Game Mode (daemon + indicator) và khôi phục mặc định GPU priority trong nvrm610.conf.",
+                             "Enabled NullMoth Game Mode (daemon + indicator) and restored default GPU priority in nvrm610.conf.")
+                    : l10n.t("Đã tắt hoàn toàn NullMoth Game Mode (dừng daemon + indicator, khôi phục process và đặt NVMTL_GAME_GPU_PRIORITY=0 / NVMTL_GAME_LOWER_BACKGROUND=0).",
+                             "Disabled NullMoth Game Mode (stopped daemon + indicator, restored processes, and set NVMTL_GAME_GPU_PRIORITY=0 / NVMTL_GAME_LOWER_BACKGROUND=0)."),
+                isError: false
+            )
+        } catch let err as SystemCommandError where err == .cancelledByUser {
+            gameModeStatus = await SystemAccess.readNullMothGameModeStatus()
+            showToast(l10n.t("Đã hủy thay đổi NullMoth Game Mode.", "Cancelled NullMoth Game Mode change."), isError: false)
+        } catch {
+            gameModeStatus = await SystemAccess.readNullMothGameModeStatus()
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
     func reloadConfigAndSystem() async {
-        // Offload all disk reads, 50MB+ binary SHA-256 hashing, and cache tree traversal off @MainActor
+        // Defer heavy System-tab binary SHA-256 hashing, backup scanning, and shader cache traversal
+        // until the user actually visits the Performance or System tabs.
         async let confTask: String = Task.detached(priority: .utility) { SystemAccess.readConfText() }.value
         async let bootTask = SystemAccess.readBootArgs()
         async let kextsTask = SystemAccess.readLoadedKexts()
-        async let binsTask: [DriverBinaryInfo] = Task.detached(priority: .utility) { SystemAccess.readDriverBinaries() }.value
-        async let backupsTask: [BackupEntry] = Task.detached(priority: .utility) { SystemAccess.listBackups() }.value
-        async let cacheTask: Int64 = Task.detached(priority: .utility) { SystemAccess.computeShaderCacheBytes() }.value
         async let zinkTask = SystemAccess.readLiveZinkControls()
+        async let gameModeTask = SystemAccess.readNullMothGameModeStatus()
 
-        let (confText, bootArgs, kexts, bins, bks, cacheSize, zinkState) = await (confTask, bootTask, kextsTask, binsTask, backupsTask, cacheTask, zinkTask)
+        let (confText, bootArgs, kexts, zinkState, gmState) = await (confTask, bootTask, kextsTask, zinkTask, gameModeTask)
 
         rawConfText = confText
         rawBootArgs = bootArgs
@@ -647,13 +701,34 @@ final class AppViewModel {
         rebuildPlanCache()
 
         loadedKexts = kexts
-        binaries = bins
-        backups = bks
-        shaderCacheBytes = cacheSize
         liveControls = SystemAccess.readLiveKernelControls()
         liveZink = zinkState
+        gameModeStatus = gmState
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         refreshDisplays()
+
+        if selectedTab == .performance || hasLoadedShaderCacheSize {
+            await loadShaderCacheSizeIfNeeded(force: true)
+        }
+        if selectedTab == .system || hasLoadedSystemDiagnostics {
+            await loadSystemDiagnosticsIfNeeded(force: true)
+        }
+    }
+
+    func loadSystemDiagnosticsIfNeeded(force: Bool = false) async {
+        guard force || !hasLoadedSystemDiagnostics else { return }
+        async let binsTask: [DriverBinaryInfo] = Task.detached(priority: .utility) { SystemAccess.readDriverBinaries() }.value
+        async let backupsTask: [BackupEntry] = Task.detached(priority: .utility) { SystemAccess.listBackups() }.value
+        let (bins, bks) = await (binsTask, backupsTask)
+        binaries = bins
+        backups = bks
+        hasLoadedSystemDiagnostics = true
+    }
+
+    func loadShaderCacheSizeIfNeeded(force: Bool = false) async {
+        guard force || !hasLoadedShaderCacheSize else { return }
+        shaderCacheBytes = await Task.detached(priority: .utility) { SystemAccess.computeShaderCacheBytes() }.value
+        hasLoadedShaderCacheSize = true
     }
 
     // MARK: - App Preferences & Install
@@ -872,7 +947,8 @@ final class AppViewModel {
         }
     }
 
-    func exportDiagnostics() {
+    func exportDiagnostics() async {
+        await loadSystemDiagnosticsIfNeeded()
         let report = SystemAccess.buildSanitizedDiagnosticsReport(
             gpu: gpuInfo,
             smi: smi,
@@ -928,6 +1004,9 @@ final class AppViewModel {
         for path in candidates where FileManager.default.fileExists(atPath: path) {
             found = NSWorkspace.shared.icon(forFile: path)
             break
+        }
+        if appIconCache.count >= 24 {
+            appIconCache.removeAll()
         }
         appIconCache[name] = found
         return found

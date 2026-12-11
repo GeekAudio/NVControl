@@ -10,7 +10,7 @@ struct PerformanceView: View {
     }
 
     private var engineSettings: [SettingDescriptor] {
-        filter(["gpu-boost", "maxpower-mw", "event-wait", "nvk-zcull", "nvk-depth-compr", "nvk-transfer-queue", "game-priority"])
+        filter(["gpu-boost", "maxpower-mw", "event-wait", "nvk-zcull", "nvk-depth-compr", "nvk-transfer-queue", "game-priority", "game-lower-bg"])
     }
 
     private var dlssRtSettings: [SettingDescriptor] {
@@ -48,12 +48,13 @@ struct PerformanceView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 searchAndCacheRow
 
                 if viewModel.performanceSearchText.isEmpty {
                     liveKernelTogglesCard
                     liveZinkControlsCard
+                    nullMothGameModeCard
                 }
 
                 if !vramSettings.isEmpty {
@@ -247,16 +248,107 @@ struct PerformanceView: View {
                             }
                         }
                         if let pz = lc.vramPrezero {
-                            let k = viewModel.kernel
-                            let statsText = (k.vramPrezeroHits + k.vramPrezeroMisses) > 0
-                                ? String(format: " (%.1f%% hit · %.0f MB pool)", k.vramPrezeroHitRatePct, k.vramPrezeroPoolMiB)
-                                : ""
-                            liveSysctlRow(
-                                title: l.t("Pool Pre-Zero VRAM (debug.nvrmfb_vram_prezero)", "VRAM Pre-Zero Pool (debug.nvrmfb_vram_prezero)"),
-                                subtitle: l.t("Bật (1) = xóa trắng sẵn bề mặt VRAM chạy ngầm (v3.4+) giúp cấp phát surface tức thì\(statsText).", "On (1) = background VRAM surface pre-zeroing (v3.4+) for instant allocations\(statsText)."),
-                                isOn: pz != 0,
-                                sysctlName: "debug.nvrmfb_vram_prezero"
-                            )
+                            LivePrezeroSysctlRow(viewModel: viewModel, isOn: pz != 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var nullMothGameModeCard: some View {
+        let gm = viewModel.gameModeStatus
+        let visible = gm.serviceInstalled || gm.daemonPlistExists || gm.indicatorPlistExists
+        let gpOff = viewModel.savedValues["game-priority"] == "0"
+        let bgOff = viewModel.savedValues["game-lower-bg"] == "0"
+        let isEnabled = gm.isAnyServiceRunning || !(gpOff && bgOff && !gm.serviceInstalled)
+        let activeRunning = gm.isAnyServiceRunning
+
+        return Group {
+            if visible {
+                ProGroupCard(
+                    title: l.t("NullMoth Game Mode (Áp dụng ngay · Không reboot)", "NullMoth Game Mode (Live Control · No Reboot)"),
+                    icon: "gamecontroller"
+                ) {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 14) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 7) {
+                                    Text(l.t("Tự động tối ưu CPU & GPU khi chơi game (NullMoth Game Mode)", "Automatic Game Mode Service & GPU Scheduling"))
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(NVTheme.textPrimary)
+
+                                    if activeRunning {
+                                        StatusPill(
+                                            text: gm.gameCurrentlyActive
+                                                ? l.t("Đang kích hoạt trong game", "Game Active Now")
+                                                : l.t("Đang bật", "Enabled"),
+                                            tone: .positive,
+                                            icon: "bolt.fill"
+                                        )
+                                    } else if gpOff && bgOff {
+                                        StatusPill(text: l.t("Đã tắt hoàn toàn", "Fully Disabled"), tone: .neutral)
+                                    } else {
+                                        StatusPill(
+                                            text: l.t("Service đã dừng (GPU override chưa tắt)", "Service Stopped"),
+                                            tone: .warning
+                                        )
+                                    }
+                                }
+                                Text(l.t(
+                                    "Tắt nút này sẽ dừng daemon com.nullmoth.gamemode + biểu tượng Menu Bar, hoàn tác mức ưu tiên tiến trình và ghi NVMTL_GAME_GPU_PRIORITY=0 + NVMTL_GAME_LOWER_BACKGROUND=0 vào nvrm610.conf.",
+                                    "Turning this off stops com.nullmoth.gamemode daemon + Menu Bar indicator, restores running processes, and writes NVMTL_GAME_GPU_PRIORITY=0 + NVMTL_GAME_LOWER_BACKGROUND=0 in nvrm610.conf."
+                                ))
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(NVTheme.textSecondary)
+                            }
+                            Spacer(minLength: 16)
+                            if viewModel.isTogglingGameMode {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Toggle("", isOn: Binding(
+                                    get: { activeRunning || !gpOff || !bgOff },
+                                    set: { next in
+                                        Task { await viewModel.setNullMothGameModeEnabled(next) }
+                                    }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .tint(NVTheme.accent)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+
+                        if activeRunning || !(gpOff && bgOff) {
+                            Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                            HStack(spacing: 10) {
+                                Image(systemName: "info.circle")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(NVTheme.textTertiary)
+                                Text(l.t(
+                                    "Trạng thái: Daemon \(gm.daemonLoaded ? "chạy" : "dừng") · Indicator \(gm.indicatorLoaded ? "chạy" : "dừng") · GPU Priority=\(viewModel.savedValues["game-priority"] ?? "auto(1)") · Lower BG=\(viewModel.savedValues["game-lower-bg"] ?? "auto(1)").",
+                                    "State: Daemon \(gm.daemonLoaded ? "running" : "stopped") · Indicator \(gm.indicatorLoaded ? "running" : "stopped") · GPU Priority=\(viewModel.savedValues["game-priority"] ?? "auto(1)") · Lower BG=\(viewModel.savedValues["game-lower-bg"] ?? "auto(1)")."
+                                ))
+                                .font(.system(size: 11))
+                                .foregroundStyle(NVTheme.textTertiary)
+                                Spacer()
+                                Button {
+                                    Task { await viewModel.setNullMothGameModeEnabled(false) }
+                                } label: {
+                                    Text(l.t("Tắt Game Mode ngay", "Disable Game Mode"))
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(NVTheme.warning)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(NVTheme.warning.opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.warning.opacity(0.35), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(viewModel.isTogglingGameMode || isEnabled == false)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
                         }
                     }
                 }
@@ -600,7 +692,7 @@ struct PerformanceView: View {
     }
 
     private func settingsList(_ items: [SettingDescriptor]) -> some View {
-        VStack(spacing: 0) {
+        LazyVStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { idx, desc in
                 ProSettingRow(descriptor: desc, viewModel: viewModel)
                 if idx < items.count - 1 {
@@ -608,5 +700,45 @@ struct PerformanceView: View {
                 }
             }
         }
+    }
+}
+
+private struct LivePrezeroSysctlRow: View {
+    @Bindable var viewModel: AppViewModel
+    let isOn: Bool
+
+    var body: some View {
+        let l = viewModel.l10n
+        let k = viewModel.kernel
+        let statsText = (k.vramPrezeroHits + k.vramPrezeroMisses) > 0
+            ? String(format: " (%.1f%% hit · %.0f MB pool)", k.vramPrezeroHitRatePct, k.vramPrezeroPoolMiB)
+            : ""
+
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 7) {
+                    Text(l.t("Pool Pre-Zero VRAM (debug.nvrmfb_vram_prezero)", "VRAM Pre-Zero Pool (debug.nvrmfb_vram_prezero)"))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(NVTheme.textPrimary)
+                    StatusPill(text: l.t("Áp dụng ngay", "Instant"), tone: .positive)
+                }
+                Text(l.t("Bật (1) = xóa trắng sẵn bề mặt VRAM chạy ngầm (v3.4+) giúp cấp phát surface tức thì\(statsText).", "On (1) = background VRAM surface pre-zeroing (v3.4+) for instant allocations\(statsText)."))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NVTheme.textSecondary)
+            }
+            Spacer(minLength: 16)
+            Toggle("", isOn: Binding(
+                get: { isOn },
+                set: { next in
+                    Task { await viewModel.toggleLiveSysctl(name: "debug.nvrmfb_vram_prezero", enabled: next) }
+                }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .tint(NVTheme.accent)
+            .disabled(viewModel.isApplying)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
     }
 }

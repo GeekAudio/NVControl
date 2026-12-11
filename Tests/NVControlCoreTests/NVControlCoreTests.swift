@@ -593,4 +593,39 @@ final class NVControlCoreTests: XCTestCase {
 
         XCTAssertFalse(SystemAccess.parseLiveZinkEnvOutput("NULLMOTH_PRESENT_MAILBOX=\n").hasAnyOverride)
     }
+
+    func testNullMothGameModeSettingsAndStatusModel() throws {
+        let gp = try XCTUnwrap(DriverCatalog.byId["game-priority"])
+        let bg = try XCTUnwrap(DriverCatalog.byId["game-lower-bg"])
+        XCTAssertEqual(gp.key, "NVMTL_GAME_GPU_PRIORITY")
+        XCTAssertEqual(bg.key, "NVMTL_GAME_LOWER_BACKGROUND")
+        XCTAssertEqual(try ConfigEngine.normalize(bg, rawValue: "0"), "0")
+        XCTAssertEqual(try ConfigEngine.normalize(bg, rawValue: "1"), "1")
+
+        let offPlan = try ConfigEngine.buildPlan(
+            desiredValues: ["game-priority": "0", "game-lower-bg": "0"],
+            currentConfText: "",
+            currentBootArgs: ""
+        )
+        let offConf = try XCTUnwrap(offPlan.newConfText)
+        XCTAssertEqual(ConfigEngine.confGetUserBlock(from: offConf, key: "NVMTL_GAME_GPU_PRIORITY"), "0")
+        XCTAssertEqual(ConfigEngine.confGetUserBlock(from: offConf, key: "NVMTL_GAME_LOWER_BACKGROUND"), "0")
+
+        let onPlan = try ConfigEngine.buildPlan(
+            desiredValues: ["game-priority": nil, "game-lower-bg": nil],
+            currentConfText: offConf,
+            currentBootArgs: ""
+        )
+        let onConf = try XCTUnwrap(onPlan.newConfText)
+        XCTAssertNil(ConfigEngine.confGetUserBlock(from: onConf, key: "NVMTL_GAME_GPU_PRIORITY"))
+        XCTAssertNil(ConfigEngine.confGetUserBlock(from: onConf, key: "NVMTL_GAME_LOWER_BACKGROUND"))
+
+        var status = NullMothGameModeStatus()
+        XCTAssertFalse(status.isAnyServiceRunning)
+        status.daemonLoaded = true
+        XCTAssertTrue(status.isAnyServiceRunning)
+        status.daemonLoaded = false
+        status.indicatorLoaded = true
+        XCTAssertTrue(status.isAnyServiceRunning)
+    }
 }

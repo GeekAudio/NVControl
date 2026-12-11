@@ -33,7 +33,7 @@ struct ProgramsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 fpsSection
                 nvdecSection
                 videoCodecSection

@@ -8,7 +8,7 @@ struct DashboardView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            LazyVStack(alignment: .leading, spacing: 16) {
                 gpuHeroCard
                 gaugesRow
                 liveChartAndMemoryRow
@@ -39,42 +39,15 @@ struct DashboardView: View {
                                 .foregroundStyle(NVTheme.textPrimary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
-                            if let ps = viewModel.smi.pstate {
-                                StatusPill(text: ps, tone: .neutral)
-                            }
+                            DashboardHeroPStatePill(viewModel: viewModel)
                         }
 
-                        Text(heroSummaryLine)
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(NVTheme.textSecondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
+                        DashboardHeroSummaryLine(viewModel: viewModel)
                     }
 
                     Spacer(minLength: 10)
 
-                    VStack(alignment: .trailing, spacing: 5) {
-                        let timeouts = viewModel.kernel.surfaceGpuTimeouts
-                        let waits = max(viewModel.kernel.surfaceGpuWaits, 1)
-                        let timeoutRatePct = Double(timeouts) / Double(waits) * 100.0
-                        let refused = viewModel.kernel.refusedWiredAllocs
-                        let healthy = refused == 0 && (timeouts < 20 || timeoutRatePct < 0.05)
-                        let healthTooltip = l.t(
-                            "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) lượt chờ (\(String(format: "%.4f", timeoutRatePct))%) · Từ chối Wired RAM: \(refused)",
-                            "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) waits (\(String(format: "%.4f", timeoutRatePct))%) · Refused Wired RAM: \(refused)"
-                        )
-                        StatusPill(
-                            text: healthy ? l.t("Driver ổn định", "Driver Healthy") : l.t("Cần kiểm tra", "Check Health"),
-                            tone: healthy ? .positive : .warning,
-                            icon: healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                        )
-                        .help(healthTooltip)
-                        Text(telemetryStatusLabel)
-                            .font(.system(size: 10.5))
-                            .foregroundStyle(NVTheme.textTertiary)
-                            .lineLimit(1)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
+                    DashboardHealthBadge(viewModel: viewModel)
                 }
 
                 HStack(spacing: 8) {
@@ -174,30 +147,6 @@ struct DashboardView: View {
         }
     }
 
-    private var heroSummaryLine: String {
-        var parts: [String] = []
-        if let chip = viewModel.gpuInfo.chipCodename {
-            parts.append(chip)
-        }
-        parts.append("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
-        if let bar1 = viewModel.gpuInfo.bar1SizeMB {
-            let barLabel = bar1 >= 1024 ? "\(bar1 / 1024) GB" : "\(bar1) MB"
-            parts.append(viewModel.gpuInfo.isSmallBar ? "BAR1 \(barLabel) (Small-BAR)" : "BAR1 \(barLabel) (Full ReBAR)")
-        }
-        if let limit = viewModel.smi.powerLimitEnforcedW {
-            parts.append(String(format: "%.0f W TGP", limit))
-        }
-        if viewModel.kernel.tgpPresent {
-            parts.append(
-                viewModel.kernel.tgpStateOn
-                    ? l.t("TGP Boost Bật (\(viewModel.kernel.tgpOnAC ? "Nguồn AC" : "Pin"))",
-                          "TGP Boost On (\(viewModel.kernel.tgpOnAC ? "AC" : "Battery"))")
-                    : l.t("TGP Chờ", "TGP Idle")
-            )
-        }
-        return parts.joined(separator: "  ·  ")
-    }
-
     private var smArchHint: String {
         switch viewModel.gpuInfo.architecture {
         case .turing: return "sm_75"
@@ -274,19 +223,6 @@ struct DashboardView: View {
         .padding(14)
         .frame(width: 400)
         .background(NVTheme.surface)
-    }
-
-    private var telemetryStatusLabel: String {
-        switch viewModel.smi.source {
-        case .rusd:
-            return l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
-        case .iokit:
-            return l.t("Cảm biến IOKit NVAccel", "Live IOKit Telemetry")
-        case .none:
-            return viewModel.smiPath == nil
-                ? l.t("Chế độ kernel sysctl", "Kernel sysctl mode")
-                : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")
-        }
     }
 
     private func heroSpec(_ text: String) -> some View {
@@ -574,5 +510,95 @@ struct DashboardView: View {
                 }
             }
         }
+    }
+}
+
+private struct DashboardHeroPStatePill: View {
+    @Bindable var viewModel: AppViewModel
+
+    var body: some View {
+        if let ps = viewModel.smi.pstate {
+            StatusPill(text: ps, tone: .neutral)
+        }
+    }
+}
+
+private struct DashboardHeroSummaryLine: View {
+    @Bindable var viewModel: AppViewModel
+
+    var body: some View {
+        let l = viewModel.l10n
+        let line: String = {
+            var parts: [String] = []
+            if let chip = viewModel.gpuInfo.chipCodename {
+                parts.append(chip)
+            }
+            parts.append("\(viewModel.gpuInfo.recommendedVramMB) MB VRAM")
+            if let bar1 = viewModel.gpuInfo.bar1SizeMB {
+                let barLabel = bar1 >= 1024 ? "\(bar1 / 1024) GB" : "\(bar1) MB"
+                parts.append(viewModel.gpuInfo.isSmallBar ? "BAR1 \(barLabel) (Small-BAR)" : "BAR1 \(barLabel) (Full ReBAR)")
+            }
+            if let limit = viewModel.smi.powerLimitEnforcedW {
+                parts.append(String(format: "%.0f W TGP", limit))
+            }
+            if viewModel.kernel.tgpPresent {
+                parts.append(
+                    viewModel.kernel.tgpStateOn
+                        ? l.t("TGP Boost Bật (\(viewModel.kernel.tgpOnAC ? "Nguồn AC" : "Pin"))",
+                              "TGP Boost On (\(viewModel.kernel.tgpOnAC ? "AC" : "Battery"))")
+                        : l.t("TGP Chờ", "TGP Idle")
+                )
+            }
+            return parts.joined(separator: "  ·  ")
+        }()
+
+        Text(line)
+            .font(.system(size: 11.5))
+            .foregroundStyle(NVTheme.textSecondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+    }
+}
+
+private struct DashboardHealthBadge: View {
+    @Bindable var viewModel: AppViewModel
+
+    var body: some View {
+        let l = viewModel.l10n
+        let timeouts = viewModel.kernel.surfaceGpuTimeouts
+        let waits = max(viewModel.kernel.surfaceGpuWaits, 1)
+        let timeoutRatePct = Double(timeouts) / Double(waits) * 100.0
+        let refused = viewModel.kernel.refusedWiredAllocs
+        let healthy = refused == 0 && (timeouts < 20 || timeoutRatePct < 0.05)
+        let healthTooltip = l.t(
+            "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) lượt chờ (\(String(format: "%.4f", timeoutRatePct))%) · Từ chối Wired RAM: \(refused)",
+            "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) waits (\(String(format: "%.4f", timeoutRatePct))%) · Refused Wired RAM: \(refused)"
+        )
+        let telemetryLabel: String = {
+            switch viewModel.smi.source {
+            case .rusd:
+                return l.t("Cảm biến RUSD đang chạy", "Live RUSD Telemetry")
+            case .iokit:
+                return l.t("Cảm biến IOKit NVAccel", "Live IOKit Telemetry")
+            case .none:
+                return viewModel.smiPath == nil
+                    ? l.t("Chế độ kernel sysctl", "Kernel sysctl mode")
+                    : l.t("Đang đồng bộ cảm biến…", "Syncing telemetry…")
+            }
+        }()
+
+        VStack(alignment: .trailing, spacing: 5) {
+            StatusPill(
+                text: healthy ? l.t("Driver ổn định", "Driver Healthy") : l.t("Cần kiểm tra", "Check Health"),
+                tone: healthy ? .positive : .warning,
+                icon: healthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+            )
+            .help(healthTooltip)
+            Text(telemetryLabel)
+                .font(.system(size: 10.5))
+                .foregroundStyle(NVTheme.textTertiary)
+                .lineLimit(1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
     }
 }

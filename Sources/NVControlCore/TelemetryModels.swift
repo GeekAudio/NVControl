@@ -201,6 +201,42 @@ public struct LoadedKextInfo: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct NullMothGameModeStatus: Equatable, Sendable {
+    public static let policyScriptPath = "/Library/NullMoth/gamemode/nullmoth-gamemode-policy.py"
+    public static let daemonPlistPath = "/Library/LaunchDaemons/com.nullmoth.gamemode.plist"
+    public static let daemonLabel = "com.nullmoth.gamemode"
+    public static let indicatorPlistPath = "/Library/LaunchAgents/com.nullmoth.gamemode.indicator.plist"
+    public static let indicatorLabel = "com.nullmoth.gamemode.indicator"
+    public static let activeMarkerPath = "/Library/NullMoth/gamemode-active"
+
+    public var serviceInstalled: Bool = false
+    public var daemonPlistExists: Bool = false
+    public var indicatorPlistExists: Bool = false
+    public var daemonLoaded: Bool = false
+    public var indicatorLoaded: Bool = false
+    public var gameCurrentlyActive: Bool = false
+
+    public var isAnyServiceRunning: Bool {
+        daemonLoaded || indicatorLoaded
+    }
+
+    public init(
+        serviceInstalled: Bool = false,
+        daemonPlistExists: Bool = false,
+        indicatorPlistExists: Bool = false,
+        daemonLoaded: Bool = false,
+        indicatorLoaded: Bool = false,
+        gameCurrentlyActive: Bool = false
+    ) {
+        self.serviceInstalled = serviceInstalled
+        self.daemonPlistExists = daemonPlistExists
+        self.indicatorPlistExists = indicatorPlistExists
+        self.daemonLoaded = daemonLoaded
+        self.indicatorLoaded = indicatorLoaded
+        self.gameCurrentlyActive = gameCurrentlyActive
+    }
+}
+
 public struct GpuHardwareInfo: Equatable, Sendable {
     public var name: String = "NVIDIA GPU"
     public var architecture: GpuArchitecture = .unknown

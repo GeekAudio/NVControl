@@ -11,7 +11,7 @@ struct SystemView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
                 appPreferencesSection
                 profileTransferCard
                 diagnosticsCard
@@ -300,7 +300,7 @@ struct SystemView: View {
                 }
                 Spacer()
                 Button {
-                    viewModel.exportDiagnostics()
+                    Task { await viewModel.exportDiagnostics() }
                 } label: {
                     Text(l.t("Xuất báo cáo…", "Export Report…"))
                         .font(.system(size: 12, weight: .semibold))

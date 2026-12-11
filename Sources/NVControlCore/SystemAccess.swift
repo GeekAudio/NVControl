@@ -536,6 +536,26 @@ public enum SystemAccess {
 
     private static let binaryHashCache = HashCache()
 
+    public static func sha256ShortStreaming(atPath path: String) -> String? {
+        guard let fh = FileHandle(forReadingAtPath: path) else { return nil }
+        defer { try? fh.close() }
+        var hasher = SHA256()
+        let chunkSize = 65_536
+        while true {
+            var done = false
+            autoreleasepool {
+                guard let chunk = try? fh.read(upToCount: chunkSize), !chunk.isEmpty else {
+                    done = true
+                    return
+                }
+                hasher.update(data: chunk)
+            }
+            if done { break }
+        }
+        let hash = hasher.finalize()
+        return hash.prefix(6).map { String(format: "%02x", $0) }.joined()
+    }
+
     public static func readDriverBinaries() -> [DriverBinaryInfo] {
         let targets: [(String, String)] = [
             ("NVMTLDriver (Metal)", "/Library/GPUBundles/NVMTLDriver.bundle/Contents/MacOS/NVMTLDriver"),
@@ -559,14 +579,122 @@ public enum SystemAccess {
             let digestStr: String
             if let cached = binaryHashCache.get(path: path, size: size, mtime: mtimeSec) {
                 digestStr = cached
-            } else if let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) {
-                let hash = SHA256.hash(data: data)
-                digestStr = hash.prefix(6).map { String(format: "%02x", $0) }.joined()
+            } else if let shortDigest = sha256ShortStreaming(atPath: path) {
+                digestStr = shortDigest
                 binaryHashCache.set(path: path, size: size, mtime: mtimeSec, digest: digestStr)
             } else {
                 digestStr = "unreadable"
             }
             return DriverBinaryInfo(id: path, name: name, path: path, exists: true, sizeBytes: size, sha256Short: digestStr, modifiedAt: mtime)
+        }
+    }
+
+    // MARK: - NullMoth Game Mode Service Control
+
+    public static func readNullMothGameModeStatus() async -> NullMothGameModeStatus {
+        let fm = FileManager.default
+        let serviceInstalled = fm.fileExists(atPath: NullMothGameModeStatus.policyScriptPath)
+        let daemonPlistExists = fm.fileExists(atPath: NullMothGameModeStatus.daemonPlistPath)
+        let indicatorPlistExists = fm.fileExists(atPath: NullMothGameModeStatus.indicatorPlistPath)
+        let gameCurrentlyActive = fm.fileExists(atPath: NullMothGameModeStatus.activeMarkerPath)
+
+        var daemonLoaded = false
+        var indicatorLoaded = false
+
+        if daemonPlistExists || serviceInstalled {
+            async let sysRes = runProcess(
+                executable: "/bin/launchctl",
+                arguments: ["print", "system/\(NullMothGameModeStatus.daemonLabel)"],
+                timeoutSeconds: 2.0
+            )
+            async let guiRes = runProcess(
+                executable: "/bin/launchctl",
+                arguments: ["print", "gui/\(getuid())/\(NullMothGameModeStatus.indicatorLabel)"],
+                timeoutSeconds: 2.0
+            )
+            let (s, g) = await (sysRes, guiRes)
+            daemonLoaded = (s.exitCode == 0)
+            indicatorLoaded = (g.exitCode == 0)
+        } else if indicatorPlistExists {
+            let g = await runProcess(
+                executable: "/bin/launchctl",
+                arguments: ["print", "gui/\(getuid())/\(NullMothGameModeStatus.indicatorLabel)"],
+                timeoutSeconds: 2.0
+            )
+            indicatorLoaded = (g.exitCode == 0)
+        }
+
+        return NullMothGameModeStatus(
+            serviceInstalled: serviceInstalled,
+            daemonPlistExists: daemonPlistExists,
+            indicatorPlistExists: indicatorPlistExists,
+            daemonLoaded: daemonLoaded,
+            indicatorLoaded: indicatorLoaded,
+            gameCurrentlyActive: gameCurrentlyActive
+        )
+    }
+
+    public static func setNullMothGameModeEnabled(_ enabled: Bool, currentConfText: String) async throws {
+        let uid = getuid()
+        let fm = FileManager.default
+
+        // 1. User-domain indicator LaunchAgent requires no root privilege
+        if enabled {
+            if fm.fileExists(atPath: NullMothGameModeStatus.indicatorPlistPath) {
+                let target = "gui/\(uid)/\(NullMothGameModeStatus.indicatorLabel)"
+                _ = await runProcess(executable: "/bin/launchctl", arguments: ["enable", target], timeoutSeconds: 2.0)
+                _ = await runProcess(
+                    executable: "/bin/launchctl",
+                    arguments: ["bootstrap", "gui/\(uid)", NullMothGameModeStatus.indicatorPlistPath],
+                    timeoutSeconds: 2.0
+                )
+            }
+        } else {
+            let target = "gui/\(uid)/\(NullMothGameModeStatus.indicatorLabel)"
+            _ = await runProcess(executable: "/bin/launchctl", arguments: ["bootout", target], timeoutSeconds: 2.0)
+            _ = await runProcess(executable: "/bin/launchctl", arguments: ["disable", target], timeoutSeconds: 2.0)
+        }
+
+        // 2. Build nvrm610.conf change for NVMTL Game Mode GPU priority switches
+        let desired: [String: String?] = [
+            "game-priority": enabled ? nil : "0",
+            "game-lower-bg": enabled ? nil : "0"
+        ]
+        let plan = try ConfigEngine.buildPlan(desiredValues: desired, currentConfText: currentConfText, currentBootArgs: "")
+
+        var cmds: [String] = []
+        if enabled {
+            cmds.append("/bin/launchctl enable system/\(NullMothGameModeStatus.daemonLabel) 2>/dev/null || true")
+            cmds.append("if [ -f \(shellSingleQuote(NullMothGameModeStatus.daemonPlistPath)) ]; then /bin/launchctl bootstrap system \(shellSingleQuote(NullMothGameModeStatus.daemonPlistPath)) 2>/dev/null || true; fi")
+        } else {
+            cmds.append("if [ -f \(shellSingleQuote(NullMothGameModeStatus.policyScriptPath)) ]; then /usr/bin/python3 \(shellSingleQuote(NullMothGameModeStatus.policyScriptPath)) restore 2>/dev/null || true; fi")
+            cmds.append("/bin/launchctl bootout system/\(NullMothGameModeStatus.daemonLabel) 2>/dev/null || true")
+            cmds.append("/bin/launchctl disable system/\(NullMothGameModeStatus.daemonLabel) 2>/dev/null || true")
+            cmds.append("/bin/rm -f \(shellSingleQuote(NullMothGameModeStatus.activeMarkerPath))")
+        }
+
+        var tempConfPath: String?
+        if let confText = plan.newConfText {
+            let tsFormatter = DateFormatter()
+            tsFormatter.dateFormat = "yyyyMMdd-HHmmss"
+            let backupDir = "\(backupRoot)/nvcontrol-gamemode-\(tsFormatter.string(from: Date()))"
+            cmds.append("mkdir -p \(shellSingleQuote(backupDir))")
+            let tmpURL = FileManager.default.temporaryDirectory.appendingPathComponent("nvcontrol-gm-\(UUID().uuidString).conf")
+            try confText.write(to: tmpURL, atomically: true, encoding: .utf8)
+            tempConfPath = tmpURL.path
+            let confDst = DriverCatalog.confPath
+            cmds.append("if [ -f \(shellSingleQuote(confDst)) ]; then cp -p \(shellSingleQuote(confDst)) \(shellSingleQuote("\(backupDir)/nvrm610.conf")); fi")
+            cmds.append("install -o root -g wheel -m 644 \(shellSingleQuote(tmpURL.path)) \(shellSingleQuote(confDst))")
+        }
+
+        defer {
+            if let tempConfPath {
+                try? FileManager.default.removeItem(atPath: tempConfPath)
+            }
+        }
+
+        if !cmds.isEmpty {
+            try await runPrivilegedShell(cmds.joined(separator: " && "))
         }
     }
 

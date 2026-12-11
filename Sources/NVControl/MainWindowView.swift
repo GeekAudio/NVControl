@@ -56,48 +56,7 @@ struct MainWindowView: View {
 
             Spacer()
 
-            // Compact Live GPU Summary
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 7) {
-                    Circle()
-                        .fill(viewModel.smi.available || viewModel.kernel.wiredPages > 0 ? NVTheme.accent : NVTheme.warning)
-                        .frame(width: 6.5, height: 6.5)
-                    Text(viewModel.gpuInfo.shortDisplayName)
-                        .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(NVTheme.textPrimary)
-                        .lineLimit(1)
-                }
-
-                HStack(spacing: 8) {
-                    Text(viewModel.smi.temperatureC.map { String(format: "%.0f°C", $0) } ?? "—")
-                    Text("·").foregroundStyle(NVTheme.textTertiary)
-                    if let power = viewModel.smi.powerW {
-                        Text(String(format: "%.0fW", power))
-                    } else if let util = viewModel.smi.gpuUtilPct {
-                        Text("\(util)%")
-                    } else {
-                        Text("—")
-                    }
-                    Text("·").foregroundStyle(NVTheme.textTertiary)
-                    if let ps = viewModel.smi.pstate {
-                        Text(ps)
-                    } else if viewModel.smi.powerW != nil, let util = viewModel.smi.gpuUtilPct {
-                        Text("\(util)%")
-                    } else if let mem = viewModel.smi.memoryUtilPct {
-                        Text("M \(mem)%")
-                    } else {
-                        Text("—")
-                    }
-                }
-                .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
-                .foregroundStyle(NVTheme.textSecondary)
-            }
-            .padding(11)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(NVTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
+            SidebarLiveGpuSummary(viewModel: viewModel)
 
             // Bottom utility bar: Language VI/EN + Menu Bar toggle
             HStack(spacing: 8) {
@@ -353,17 +312,64 @@ struct MainWindowView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 11)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(NVTheme.topRim, lineWidth: 1)
                 )
-                .shadow(color: Color.black.opacity(0.45), radius: 16, x: 0, y: 6)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+    }
+}
+
+private struct SidebarLiveGpuSummary: View {
+    @Bindable var viewModel: AppViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 7) {
+                Circle()
+                    .fill(viewModel.smi.available || viewModel.kernel.wiredPages > 0 ? NVTheme.accent : NVTheme.warning)
+                    .frame(width: 6.5, height: 6.5)
+                Text(viewModel.gpuInfo.shortDisplayName)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(NVTheme.textPrimary)
+                    .lineLimit(1)
+            }
+
+            HStack(spacing: 8) {
+                Text(viewModel.smi.temperatureC.map { String(format: "%.0f°C", $0) } ?? "—")
+                Text("·").foregroundStyle(NVTheme.textTertiary)
+                if let power = viewModel.smi.powerW {
+                    Text(String(format: "%.0fW", power))
+                } else if let util = viewModel.smi.gpuUtilPct {
+                    Text("\(util)%")
+                } else {
+                    Text("—")
+                }
+                Text("·").foregroundStyle(NVTheme.textTertiary)
+                if let ps = viewModel.smi.pstate {
+                    Text(ps)
+                } else if viewModel.smi.powerW != nil, let util = viewModel.smi.gpuUtilPct {
+                    Text("\(util)%")
+                } else if let mem = viewModel.smi.memoryUtilPct {
+                    Text("M \(mem)%")
+                } else {
+                    Text("—")
+                }
+            }
+            .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
+            .foregroundStyle(NVTheme.textSecondary)
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(NVTheme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 }
 

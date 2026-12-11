@@ -569,12 +569,23 @@ public enum DriverCatalog {
             id: "game-priority",
             group: .performance,
             title: "Foreground Game GPU Priority",
-            subtitle: "Elevate GPU channel scheduling priority for game processes.",
+            subtitle: "Elevate GPU channel scheduling priority for game processes; set Off (0) to force disable even if NullMoth Game Mode is installed.",
             storage: .confUserBlock,
             key: "NVMTL_GAME_GPU_PRIORITY",
             kind: .toggle,
             effect: .relaunchApp,
-            defaultDescription: "Off"
+            defaultDescription: "Auto (On if Game Mode installed)"
+        ),
+        SettingDescriptor(
+            id: "game-lower-bg",
+            group: .performance,
+            title: "Lower Background Apps GPU Priority (Game Mode)",
+            subtitle: "Lower GPU channel scheduling priority of background Metal apps while a fullscreen game is active; set Off (0) to disable.",
+            storage: .confUserBlock,
+            key: "NVMTL_GAME_LOWER_BACKGROUND",
+            kind: .toggle,
+            effect: .relaunchApp,
+            defaultDescription: "Auto (On if Game Mode installed)"
         ),
         SettingDescriptor(
             id: "dlss",
