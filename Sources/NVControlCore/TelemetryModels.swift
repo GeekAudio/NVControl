@@ -638,3 +638,54 @@ public struct S3SleepStatus: Equatable, Sendable {
     }
 }
 
+public struct MacOSUISmoothnessStatus: Equatable, Sendable {
+    public var dockAutohideDelay: Double?
+    public var dockAutohideTimeModifier: Double?
+    public var dockExposeDuration: Double?
+    public var springboardShowDuration: Double?
+    public var springboardHideDuration: Double?
+    public var finderDisableAnimations: Bool?
+    public var automaticWindowAnimations: Bool?
+    public var windowResizeTime: Double?
+    public var qlPanelAnimationDuration: Double?
+
+    public init(
+        dockAutohideDelay: Double? = nil,
+        dockAutohideTimeModifier: Double? = nil,
+        dockExposeDuration: Double? = nil,
+        springboardShowDuration: Double? = nil,
+        springboardHideDuration: Double? = nil,
+        finderDisableAnimations: Bool? = nil,
+        automaticWindowAnimations: Bool? = nil,
+        windowResizeTime: Double? = nil,
+        qlPanelAnimationDuration: Double? = nil
+    ) {
+        self.dockAutohideDelay = dockAutohideDelay
+        self.dockAutohideTimeModifier = dockAutohideTimeModifier
+        self.dockExposeDuration = dockExposeDuration
+        self.springboardShowDuration = springboardShowDuration
+        self.springboardHideDuration = springboardHideDuration
+        self.finderDisableAnimations = finderDisableAnimations
+        self.automaticWindowAnimations = automaticWindowAnimations
+        self.windowResizeTime = windowResizeTime
+        self.qlPanelAnimationDuration = qlPanelAnimationDuration
+    }
+
+    public var appliedCount: Int {
+        var count = 0
+        if let v = dockAutohideDelay, v <= 0.01 { count += 1 }
+        if let v = dockAutohideTimeModifier, v <= 0.2 { count += 1 }
+        if let v = dockExposeDuration, v <= 0.15 { count += 1 }
+        if let v = springboardShowDuration, v <= 0.12 { count += 1 }
+        if let v = springboardHideDuration, v <= 0.12 { count += 1 }
+        if finderDisableAnimations == true { count += 1 }
+        if automaticWindowAnimations == false { count += 1 }
+        if let v = windowResizeTime, v <= 0.01 { count += 1 }
+        if let v = qlPanelAnimationDuration, v <= 0.01 { count += 1 }
+        return count
+    }
+
+    public var isFullyOptimized: Bool { appliedCount == 9 }
+    public var hasAnyApplied: Bool { appliedCount > 0 }
+}
+

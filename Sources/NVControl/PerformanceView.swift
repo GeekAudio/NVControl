@@ -56,6 +56,7 @@ struct PerformanceView: View {
                     liveZinkControlsCard
                     nullMothGameModeCard
                     s3SleepControlCard
+                    macOSSmoothnessCard
                 }
 
                 if !vramSettings.isEmpty {
@@ -571,6 +572,82 @@ struct PerformanceView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
+        }
+    }
+
+    private var macOSSmoothnessCard: some View {
+        let ui = viewModel.macOSSmoothness
+        let pillText: String
+        let pillTone: PillTone
+        if ui.isFullyOptimized {
+            pillText = l.t("Đã tối ưu (9/9)", "Optimized (9/9)")
+            pillTone = .positive
+        } else if ui.hasAnyApplied {
+            pillText = l.t("Một phần (\(ui.appliedCount)/9)", "Partial (\(ui.appliedCount)/9)")
+            pillTone = .warning
+        } else {
+            pillText = l.t("Mặc định macOS", "macOS Defaults")
+            pillTone = .neutral
+        }
+
+        return ProGroupCard(
+            title: l.t("Tối ưu độ mượt giao diện macOS (Dock, Finder & Cửa sổ · Không cần mật khẩu)", "macOS UI Smoothness Boost (Dock, Finder & Windows · No Password)"),
+            icon: "wand.and.stars"
+        ) {
+            HStack(alignment: .center, spacing: 14) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 7) {
+                        Text(l.t("Giảm độ trễ Dock, Launchpad, Finder & hiệu ứng cửa sổ", "Snappier Dock, Mission Control, Finder & Window Animations"))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                        StatusPill(text: pillText, tone: pillTone)
+                    }
+                    Text(l.t(
+                        "Tự động áp dụng 9 tinh chỉnh defaults (Dock autohide 0s / 0.15s, Exposé 0.12s, Launchpad 0.1s, tắt hiệu ứng Finder/cửa sổ, resize 0.001s, QuickLook 0s) và tự làm mới Dock + Finder.",
+                        "Applies 9 macOS defaults tweaks (Dock autohide 0s / 0.15s, Exposé 0.12s, Launchpad 0.1s, disable Finder/window animations, resize 0.001s, QuickLook 0s) and restarts Dock + Finder."
+                    ))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(NVTheme.textSecondary)
+                }
+                Spacer(minLength: 12)
+
+                if viewModel.isUpdatingMacOSSmoothness {
+                    ProgressView().controlSize(.small)
+                } else {
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await viewModel.applyMacOSUISmoothness() }
+                        } label: {
+                            Text(l.t("Tối ưu độ mượt macOS", "Optimize macOS UI"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(ui.isFullyOptimized ? NVTheme.textSecondary : NVTheme.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background((ui.isFullyOptimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.13), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder((ui.isFullyOptimized ? NVTheme.textSecondary : NVTheme.accent).opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(ui.isFullyOptimized)
+
+                        if ui.hasAnyApplied {
+                            Button {
+                                Task { await viewModel.restoreMacOSUIDefaults() }
+                            } label: {
+                                Text(l.t("Mặc định", "Defaults"))
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(NVTheme.textSecondary)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
     }
 

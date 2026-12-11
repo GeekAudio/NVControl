@@ -945,6 +945,87 @@ public enum SystemAccess {
         try await runPrivilegedShell(cmd)
     }
 
+    // MARK: - macOS UI Smoothness (Dock, Finder, Global Window Animations)
+
+    private static func readPrefDouble(domain: CFString, key: String) -> Double? {
+        guard let raw = CFPreferencesCopyAppValue(key as CFString, domain) else { return nil }
+        if let num = raw as? NSNumber { return num.doubleValue }
+        if let str = raw as? String { return Double(str) }
+        return nil
+    }
+
+    private static func readPrefBool(domain: CFString, key: String) -> Bool? {
+        guard let raw = CFPreferencesCopyAppValue(key as CFString, domain) else { return nil }
+        if let num = raw as? NSNumber { return num.boolValue }
+        if let str = raw as? String {
+            let low = str.lowercased()
+            if low == "true" || low == "1" || low == "yes" { return true }
+            if low == "false" || low == "0" || low == "no" { return false }
+        }
+        return nil
+    }
+
+    public static func readMacOSUISmoothnessStatus() -> MacOSUISmoothnessStatus {
+        let dock = "com.apple.dock" as CFString
+        let finder = "com.apple.finder" as CFString
+        let global = kCFPreferencesAnyApplication
+        CFPreferencesAppSynchronize(dock)
+        CFPreferencesAppSynchronize(finder)
+        CFPreferencesAppSynchronize(global)
+
+        return MacOSUISmoothnessStatus(
+            dockAutohideDelay: readPrefDouble(domain: dock, key: "autohide-delay"),
+            dockAutohideTimeModifier: readPrefDouble(domain: dock, key: "autohide-time-modifier"),
+            dockExposeDuration: readPrefDouble(domain: dock, key: "expose-animation-duration"),
+            springboardShowDuration: readPrefDouble(domain: dock, key: "springboard-show-duration"),
+            springboardHideDuration: readPrefDouble(domain: dock, key: "springboard-hide-duration"),
+            finderDisableAnimations: readPrefBool(domain: finder, key: "DisableAllAnimations"),
+            automaticWindowAnimations: readPrefBool(domain: global, key: "NSAutomaticWindowAnimationsEnabled"),
+            windowResizeTime: readPrefDouble(domain: global, key: "NSWindowResizeTime"),
+            qlPanelAnimationDuration: readPrefDouble(domain: global, key: "QLPanelAnimationDuration")
+        )
+    }
+
+    public static func applyMacOSUISmoothness() async throws {
+        let cmds = [
+            "/usr/bin/defaults write com.apple.dock autohide-delay -float 0",
+            "/usr/bin/defaults write com.apple.dock autohide-time-modifier -float 0.15",
+            "/usr/bin/defaults write com.apple.dock expose-animation-duration -float 0.12",
+            "/usr/bin/defaults write com.apple.dock springboard-show-duration -float 0.1",
+            "/usr/bin/defaults write com.apple.dock springboard-hide-duration -float 0.1",
+            "/usr/bin/defaults write com.apple.finder DisableAllAnimations -bool true",
+            "/usr/bin/defaults write -g NSAutomaticWindowAnimationsEnabled -bool false",
+            "/usr/bin/defaults write -g NSWindowResizeTime -float 0.001",
+            "/usr/bin/defaults write -g QLPanelAnimationDuration -float 0",
+            "(/usr/bin/killall Dock 2>/dev/null || true)",
+            "(/usr/bin/killall Finder 2>/dev/null || true)"
+        ]
+        let res = await runProcess(executable: "/bin/sh", arguments: ["-c", cmds.joined(separator: " && ")], timeoutSeconds: 8.0)
+        if res.exitCode != 0 {
+            throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "defaults write failed" : res.stderr)
+        }
+    }
+
+    public static func restoreMacOSUIDefaults() async throws {
+        let cmds = [
+            "(/usr/bin/defaults delete com.apple.dock autohide-delay 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock autohide-time-modifier 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock expose-animation-duration 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock springboard-show-duration 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.dock springboard-hide-duration 2>/dev/null || true)",
+            "(/usr/bin/defaults delete com.apple.finder DisableAllAnimations 2>/dev/null || true)",
+            "(/usr/bin/defaults delete -g NSAutomaticWindowAnimationsEnabled 2>/dev/null || true)",
+            "(/usr/bin/defaults delete -g NSWindowResizeTime 2>/dev/null || true)",
+            "(/usr/bin/defaults delete -g QLPanelAnimationDuration 2>/dev/null || true)",
+            "(/usr/bin/killall Dock 2>/dev/null || true)",
+            "(/usr/bin/killall Finder 2>/dev/null || true)"
+        ]
+        let res = await runProcess(executable: "/bin/sh", arguments: ["-c", cmds.joined(separator: " && ")], timeoutSeconds: 8.0)
+        if res.exitCode != 0 {
+            throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "defaults delete failed" : res.stderr)
+        }
+    }
+
     public static func shaderCacheDirectories() -> [String] {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         return [

@@ -196,6 +196,8 @@ final class AppViewModel {
     var isUpdatingS3Pmset: Bool = false
     var isInstallingS3Kexts: Bool = false
     var s3InstallStageText: String?
+    var macOSSmoothness: MacOSUISmoothnessStatus = MacOSUISmoothnessStatus()
+    var isUpdatingMacOSSmoothness: Bool = false
     var liveColorTone: LiveColorTone = LiveColorTone()
     var history: [TelemetrySample] = []
 
@@ -715,6 +717,40 @@ final class AppViewModel {
         }
     }
 
+    func applyMacOSUISmoothness() async {
+        guard !isUpdatingMacOSSmoothness else { return }
+        isUpdatingMacOSSmoothness = true
+        defer { isUpdatingMacOSSmoothness = false }
+        do {
+            try await SystemAccess.applyMacOSUISmoothness()
+            macOSSmoothness = SystemAccess.readMacOSUISmoothnessStatus()
+            showToast(
+                l10n.t("Đã tối ưu độ mượt giao diện macOS (Dock, Finder, hiệu ứng cửa sổ & QuickLook) và khởi động lại Dock/Finder.",
+                       "Applied macOS UI smoothness tweaks (Dock, Finder, window animations & QuickLook) and restarted Dock/Finder."),
+                isError: false
+            )
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
+    func restoreMacOSUIDefaults() async {
+        guard !isUpdatingMacOSSmoothness else { return }
+        isUpdatingMacOSSmoothness = true
+        defer { isUpdatingMacOSSmoothness = false }
+        do {
+            try await SystemAccess.restoreMacOSUIDefaults()
+            macOSSmoothness = SystemAccess.readMacOSUISmoothnessStatus()
+            showToast(
+                l10n.t("Đã khôi phục hiệu ứng Dock, Finder và cửa sổ về mặc định macOS.",
+                       "Restored Dock, Finder, and window animations to macOS defaults."),
+                isError: false
+            )
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
     func installMatchingS3Kexts() async {
         guard !isInstallingS3Kexts else { return }
         isInstallingS3Kexts = true
@@ -809,6 +845,7 @@ final class AppViewModel {
         zinkDefaults = zDefaults
         gameModeStatus = gmState
         s3Status = s3State
+        macOSSmoothness = SystemAccess.readMacOSUISmoothnessStatus()
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
         refreshDisplays()
 

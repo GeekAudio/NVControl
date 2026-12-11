@@ -863,4 +863,36 @@ final class NVControlCoreTests: XCTestCase {
         let legacyOffPlan = try ConfigEngine.buildPlan(desiredValues: ["nvrm-s3-fix": nil], currentConfText: "", currentBootArgs: legacyLine)
         XCTAssertEqual(legacyOffPlan.newBootArgs, base)
     }
+
+    func testMacOSUISmoothnessStatusComputation() {
+        let stock = MacOSUISmoothnessStatus()
+        XCTAssertEqual(stock.appliedCount, 0)
+        XCTAssertFalse(stock.hasAnyApplied)
+        XCTAssertFalse(stock.isFullyOptimized)
+
+        let partial = MacOSUISmoothnessStatus(
+            dockAutohideDelay: 0,
+            finderDisableAnimations: true,
+            automaticWindowAnimations: false
+        )
+        XCTAssertEqual(partial.appliedCount, 3)
+        XCTAssertTrue(partial.hasAnyApplied)
+        XCTAssertFalse(partial.isFullyOptimized)
+
+        // Include float32-rounded values matching `defaults write -float`.
+        let full = MacOSUISmoothnessStatus(
+            dockAutohideDelay: 0.0,
+            dockAutohideTimeModifier: Double(Float(0.15)),
+            dockExposeDuration: Double(Float(0.12)),
+            springboardShowDuration: Double(Float(0.1)),
+            springboardHideDuration: Double(Float(0.1)),
+            finderDisableAnimations: true,
+            automaticWindowAnimations: false,
+            windowResizeTime: Double(Float(0.001)),
+            qlPanelAnimationDuration: 0.0
+        )
+        XCTAssertEqual(full.appliedCount, 9)
+        XCTAssertTrue(full.hasAnyApplied)
+        XCTAssertTrue(full.isFullyOptimized)
+    }
 }
