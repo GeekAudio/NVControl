@@ -387,12 +387,22 @@ final class AppViewModel {
         smiTask = nil
     }
 
+    private var shouldPollRusdSmi: Bool {
+        guard smiPath != nil else { return false }
+        if isActivelyDisplayed { return true }
+        return menuBarMode == .tempAndPower && pollMode != .onDemand
+    }
+
     private func updatePollingActivity() {
         if !shouldPollTelemetry {
             stop()
             return
         }
-        if telemetryTask == nil || (smiPath != nil && smiTask == nil) {
+        if !shouldPollRusdSmi, smiTask != nil {
+            smiTask?.cancel()
+            smiTask = nil
+        }
+        if telemetryTask == nil || (shouldPollRusdSmi && smiTask == nil) {
             startPolling()
         }
     }
@@ -404,12 +414,13 @@ final class AppViewModel {
         telemetryTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
-                let k = SystemAccess.readKernelTelemetry()
+                let (k, iokit) = await Task.detached(priority: .utility) {
+                    (SystemAccess.readKernelTelemetry(), SystemAccess.readIOKitGpuTelemetry())
+                }.value
                 if self.kernel != k {
                     self.kernel = k
                 }
-                let iokit = SystemAccess.readIOKitGpuTelemetry()
-                if let rusd = self.latestRusdSnap, rusd.available {
+                if self.shouldPollRusdSmi, let rusd = self.latestRusdSnap, rusd.available {
                     let merged = rusd.merged(withFallback: iokit)
                     if self.smi != merged {
                         self.smi = merged
@@ -428,7 +439,7 @@ final class AppViewModel {
             }
         }
 
-        if smiPath != nil {
+        if shouldPollRusdSmi {
             smiTask = Task { [weak self] in
                 while !Task.isCancelled {
                     guard let self else { return }
@@ -575,9 +586,11 @@ final class AppViewModel {
 
     func applyZinkTuringAntiFlicker() async {
         do {
-            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_SKIP_FLUSH_EVERY", value: "1")
-            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_ASYNC_PRESENT", value: "0")
-            try await SystemAccess.setLiveZinkEnv(key: "NULLMOTH_PRESENT_MAILBOX", value: "0")
+            try await SystemAccess.setLiveZinkEnvBatch([
+                ("NVKZINK_SKIP_FLUSH_EVERY", "1"),
+                ("NVKZINK_ASYNC_PRESENT", "0"),
+                ("NULLMOTH_PRESENT_MAILBOX", "0")
+            ])
             liveZink = await SystemAccess.readLiveZinkControls()
             showToast(
                 l10n.t("Đã bật bộ chống nháy OpenGL cho Turing / Small-BAR (SKIP_FLUSH=1, ASYNC=0, MAILBOX=0). Mở lại game/app OpenGL để áp dụng.",
@@ -592,12 +605,14 @@ final class AppViewModel {
 
     func applyZinkBoostFPS() async {
         do {
-            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_SKIP_FLUSH_EVERY", value: nil)
-            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_ASYNC_PRESENT", value: nil)
-            try await SystemAccess.setLiveZinkEnv(key: "NULLMOTH_PRESENT_MAILBOX", value: nil)
-            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_GLTHREAD", value: "1")
-            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_NO_ERROR", value: "1")
-            try await SystemAccess.setLiveZinkEnv(key: "NVKZINK_PRESENT", value: "native")
+            try await SystemAccess.setLiveZinkEnvBatch([
+                ("NVKZINK_SKIP_FLUSH_EVERY", nil),
+                ("NVKZINK_ASYNC_PRESENT", nil),
+                ("NULLMOTH_PRESENT_MAILBOX", nil),
+                ("NVKZINK_GLTHREAD", "1"),
+                ("NVKZINK_NO_ERROR", "1"),
+                ("NVKZINK_PRESENT", "native")
+            ])
             liveZink = await SystemAccess.readLiveZinkControls()
             showToast(
                 l10n.t("Đã bật tối ưu FPS OpenGL (glthread=1, no_error=1, present=native). Mở lại Minecraft/app OpenGL để áp dụng.",

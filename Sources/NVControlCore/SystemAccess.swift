@@ -189,64 +189,77 @@ public enum SystemAccess {
         "NVKZINK_OBS_COMPAT"
     ]
 
-    public static func readLiveZinkControls() async -> LiveZinkControls {
-        func readOne(_ key: String) async -> String? {
-            let res = await runProcess(executable: "/bin/launchctl", arguments: ["getenv", key], timeoutSeconds: 2.0)
-            guard res.exitCode == 0 else { return nil }
-            let trimmed = res.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
+    public static func parseLiveZinkEnvOutput(_ text: String) -> LiveZinkControls {
+        var controls = LiveZinkControls()
+        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            guard let eq = rawLine.firstIndex(of: "=") else { continue }
+            let key = String(rawLine[..<eq]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let val = String(rawLine[rawLine.index(after: eq)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !val.isEmpty else { continue }
+            switch key {
+            case "NVKZINK_ASYNC_PRESENT": controls.asyncPresent = val
+            case "NULLMOTH_PRESENT_MAILBOX": controls.presentMailbox = val
+            case "NVKZINK_SKIP_FLUSH_EVERY": controls.skipFlushEvery = val
+            case "NVKZINK_GLTHREAD": controls.glthread = val
+            case "NVKZINK_NO_ERROR": controls.noError = val
+            case "NVKZINK_PRESENT": controls.presentMode = val
+            case "NVKZINK_OBS_COMPAT": controls.obsCompat = val
+            default: break
+            }
         }
-        async let asyncP = readOne("NVKZINK_ASYNC_PRESENT")
-        async let mailbox = readOne("NULLMOTH_PRESENT_MAILBOX")
-        async let skipFlush = readOne("NVKZINK_SKIP_FLUSH_EVERY")
-        async let glt = readOne("NVKZINK_GLTHREAD")
-        async let noErr = readOne("NVKZINK_NO_ERROR")
-        async let pres = readOne("NVKZINK_PRESENT")
-        async let obs = readOne("NVKZINK_OBS_COMPAT")
-        return await LiveZinkControls(
-            asyncPresent: asyncP,
-            presentMailbox: mailbox,
-            skipFlushEvery: skipFlush,
-            glthread: glt,
-            noError: noErr,
-            presentMode: pres,
-            obsCompat: obs
-        )
+        return controls
+    }
+
+    public static func readLiveZinkControls() async -> LiveZinkControls {
+        let keys = allowedZinkEnvKeys.sorted()
+        let script = keys.map { "printf '%s=%s\\n' '\($0)' \"$(/bin/launchctl getenv '\($0)' 2>/dev/null)\"" }.joined(separator: "; ")
+        let res = await runProcess(executable: "/bin/sh", arguments: ["-c", script], timeoutSeconds: 3.0)
+        guard res.exitCode == 0 else { return LiveZinkControls() }
+        return parseLiveZinkEnvOutput(res.stdout)
+    }
+
+    private static func validateZinkValue(key: String, value: String) throws {
+        let allowedValues: Set<String>
+        switch key {
+        case "NVKZINK_PRESENT":
+            allowedValues = ["auto", "native", "gpu", "cpu"]
+        case "NVKZINK_SKIP_FLUSH_EVERY":
+            allowedValues = ["0", "1", "2", "4", "8", "16"]
+        default:
+            allowedValues = ["0", "1"]
+        }
+        guard allowedValues.contains(value) else {
+            throw SystemCommandError.executionFailed("Refused invalid value '\(value)' for \(key)")
+        }
     }
 
     public static func setLiveZinkEnv(key: String, value: String?) async throws {
-        guard allowedZinkEnvKeys.contains(key) else {
-            throw SystemCommandError.executionFailed("Refused invalid Zink environment key: \(key)")
+        try await setLiveZinkEnvBatch([(key: key, value: value)])
+    }
+
+    public static func setLiveZinkEnvBatch(_ updates: [(key: String, value: String?)]) async throws {
+        guard !updates.isEmpty else { return }
+        var commands: [String] = []
+        for (key, value) in updates {
+            guard allowedZinkEnvKeys.contains(key) else {
+                throw SystemCommandError.executionFailed("Refused invalid Zink environment key: \(key)")
+            }
+            if let value, !value.isEmpty {
+                try validateZinkValue(key: key, value: value)
+                commands.append("/bin/launchctl setenv \(shellSingleQuote(key)) \(shellSingleQuote(value))")
+            } else {
+                commands.append("/bin/launchctl unsetenv \(shellSingleQuote(key))")
+            }
         }
-        if let value, !value.isEmpty {
-            let allowedValues: Set<String>
-            switch key {
-            case "NVKZINK_PRESENT":
-                allowedValues = ["auto", "native", "gpu", "cpu"]
-            case "NVKZINK_SKIP_FLUSH_EVERY":
-                allowedValues = ["0", "1", "2", "4", "8", "16"]
-            default:
-                allowedValues = ["0", "1"]
-            }
-            guard allowedValues.contains(value) else {
-                throw SystemCommandError.executionFailed("Refused invalid value '\(value)' for \(key)")
-            }
-            let res = await runProcess(executable: "/bin/launchctl", arguments: ["setenv", key, value], timeoutSeconds: 3.0)
-            if res.exitCode != 0 {
-                throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "launchctl setenv failed" : res.stderr)
-            }
-        } else {
-            let res = await runProcess(executable: "/bin/launchctl", arguments: ["unsetenv", key], timeoutSeconds: 3.0)
-            if res.exitCode != 0 {
-                throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "launchctl unsetenv failed" : res.stderr)
-            }
+        let res = await runProcess(executable: "/bin/sh", arguments: ["-c", commands.joined(separator: " && ")], timeoutSeconds: 4.0)
+        if res.exitCode != 0 {
+            throw SystemCommandError.executionFailed(res.stderr.isEmpty ? "launchctl batch update failed" : res.stderr)
         }
     }
 
     public static func resetAllLiveZinkEnv() async throws {
-        for key in allowedZinkEnvKeys.sorted() {
-            try await setLiveZinkEnv(key: key, value: nil)
-        }
+        let updates = allowedZinkEnvKeys.sorted().map { (key: $0, value: Optional<String>.none) }
+        try await setLiveZinkEnvBatch(updates)
     }
 
     public static func parseBar1SizeMB(fromNvrmBars raw: String) -> Int? {

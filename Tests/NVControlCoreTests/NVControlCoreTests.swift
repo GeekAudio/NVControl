@@ -569,4 +569,28 @@ final class NVControlCoreTests: XCTestCase {
         XCTAssertEqual(fmt4.short, "RTX 4050 Laptop GPU")
         XCTAssertEqual(fmt4.chip, "NVK AD107-B")
     }
+
+    func testParseLiveZinkEnvBatchOutput() {
+        let output = """
+        NVKZINK_ASYNC_PRESENT=0
+        NULLMOTH_PRESENT_MAILBOX=
+        NVKZINK_SKIP_FLUSH_EVERY=1
+        NVKZINK_GLTHREAD=1
+        NVKZINK_NO_ERROR=1
+        NVKZINK_PRESENT=native
+        NVKZINK_OBS_COMPAT=0
+        UNKNOWN_KEY=ignored
+        """
+        let parsed = SystemAccess.parseLiveZinkEnvOutput(output)
+        XCTAssertEqual(parsed.asyncPresent, "0")
+        XCTAssertNil(parsed.presentMailbox)
+        XCTAssertEqual(parsed.skipFlushEvery, "1")
+        XCTAssertEqual(parsed.glthread, "1")
+        XCTAssertEqual(parsed.noError, "1")
+        XCTAssertEqual(parsed.presentMode, "native")
+        XCTAssertEqual(parsed.obsCompat, "0")
+        XCTAssertTrue(parsed.hasAnyOverride)
+
+        XCTAssertFalse(SystemAccess.parseLiveZinkEnvOutput("NULLMOTH_PRESENT_MAILBOX=\n").hasAnyOverride)
+    }
 }

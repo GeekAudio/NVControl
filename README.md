@@ -137,11 +137,11 @@
 ## Quick Install
 
 1. **Drag-and-Drop `.dmg` (Recommended):**
-   Download [`NVControl-v1.6.0-macos-x86_64.dmg`](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
+   Download [`NVControl-v1.6.1-macos-x86_64.dmg`](https://github.com/xnpty/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**.
 2. **Terminal One-Liner:**
 
 ```bash
-curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.6.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
+curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-v1.6.1-macos-x86_64.zip" -o /tmp/NVControl.zip \
   && pkill -x NVControl 2>/dev/null || true \
   && rm -rf /Applications/NVControl.app \
   && ditto -xk /tmp/NVControl.zip /Applications/ \
@@ -154,7 +154,7 @@ curl -fL "https://github.com/xnpty/NVControl/releases/latest/download/NVControl-
 ## Build from Source
 
 ```bash
-# Run unit tests (23 XCTest cases)
+# Run unit tests (25 XCTest cases)
 swift test
 
 # Build & ad-hoc sign NVControl.app bundle into dist/NVControl.app

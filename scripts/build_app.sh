@@ -335,6 +335,7 @@ rm -rf "$ICONSET"
 echo "[3/4] Assembling NVControl.app bundle..."
 cp "$BIN" "$APP/Contents/MacOS/NVControl"
 chmod 755 "$APP/Contents/MacOS/NVControl"
+strip -x "$APP/Contents/MacOS/NVControl" 2>/dev/null || true
 SMI_SRC=""
 if [ -x "$ROOT/assets/helpers/nvmtl-smi" ]; then
   SMI_SRC="$ROOT/assets/helpers/nvmtl-smi"
@@ -375,9 +376,9 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.6.0</string>
+    <string>1.6.1</string>
     <key>CFBundleVersion</key>
-    <string>9</string>
+    <string>10</string>
     <key>LSMinimumSystemVersion</key>
     <string>15.0</string>
     <key>LSUIElement</key>
