@@ -57,11 +57,15 @@ struct BenchmarkRunReport: Codable, Sendable {
 }
 
 struct BenchmarkResultView: View {
+    static let panelWidth: CGFloat = 820
+
     let report: BenchmarkRunReport
     var isChinese: Bool
     let onCompareAlternate: () -> Void
     let onRunStressTest: () -> Void
     let onClose: () -> Void
+
+    var preferredHeight: CGFloat { report.isStressTest ? 635 : 575 }
 
     private var l: L10n { L10n(lang: isChinese ? .zh : .en) }
 
@@ -84,17 +88,21 @@ struct BenchmarkResultView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            headerSection
-            if report.isStressTest, let stab = report.stressStabilityPct {
-                stressVerdictBanner(stabilityPct: stab)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                headerSection
+                if report.isStressTest, let stab = report.stressStabilityPct {
+                    stressVerdictBanner(stabilityPct: stab)
+                }
+                kpiGrid
+                telemetryChartsGrid
+                footerActions
             }
-            kpiGrid
-            telemetryChartsGrid
-            footerActions
+            .padding(20)
+            .frame(width: Self.panelWidth)
+            .frame(minHeight: preferredHeight)
         }
-        .padding(20)
-        .frame(width: 820, height: report.isStressTest ? 635 : 575)
+        .scrollBounceBehavior(.basedOnSize)
         .background(Color(red: 0.067, green: 0.075, blue: 0.088))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
