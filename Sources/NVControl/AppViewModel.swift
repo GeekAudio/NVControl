@@ -189,10 +189,13 @@ final class AppViewModel {
     var kernel: KernelTelemetry = KernelTelemetry()
     var liveControls: LiveKernelControls = LiveKernelControls()
     var liveZink: LiveZinkControls = LiveZinkControls()
+    var zinkDefaults: ZinkDriverDefaults = ZinkDriverDefaults()
     var gameModeStatus: NullMothGameModeStatus = NullMothGameModeStatus()
     var isTogglingGameMode: Bool = false
     var s3Status: S3SleepStatus = S3SleepStatus()
     var isUpdatingS3Pmset: Bool = false
+    var isInstallingS3Kexts: Bool = false
+    var s3InstallStageText: String?
     var liveColorTone: LiveColorTone = LiveColorTone()
     var history: [TelemetrySample] = []
 
@@ -602,6 +605,26 @@ final class AppViewModel {
         }
     }
 
+    func copyZinkEnvForLaunchers() {
+        let lines = liveZink.envLines
+        guard !lines.isEmpty else {
+            showToast(
+                l10n.t("Chưa có ghi đè nào: driver đang dùng mặc định của nó, launcher không cần thêm env.",
+                       "No overrides set: the driver uses its own defaults, so the launcher needs no extra env."),
+                isError: false
+            )
+            return
+        }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(lines.joined(separator: "\n"), forType: .string)
+        showToast(
+            l10n.t("Đã copy \(lines.count) biến env. Dán vào Environment Variables của Prism / MultiMC / ATLauncher (hoặc Quit hẳn launcher rồi mở lại).",
+                   "Copied \(lines.count) env vars. Paste into Prism / MultiMC / ATLauncher Environment Variables (or fully quit and reopen the launcher)."),
+            isError: false
+        )
+    }
+
     func resetLiveZinkDefaults() async {
         do {
             try await SystemAccess.resetAllLiveZinkEnv()
@@ -692,6 +715,46 @@ final class AppViewModel {
         }
     }
 
+    func installMatchingS3Kexts() async {
+        guard !isInstallingS3Kexts else { return }
+        isInstallingS3Kexts = true
+        let ver = s3Status.driverReleaseKey
+        let verLabel = ver.isEmpty ? "" : " (v\(ver))"
+        s3InstallStageText = l10n.t(
+            "Đang tải, kiểm tra SHA-256 & cài 2 kext NVRM + NVRMFB\(verLabel)...",
+            "Downloading, verifying SHA-256 & installing NVRM + NVRMFB\(verLabel)..."
+        )
+        defer {
+            isInstallingS3Kexts = false
+            s3InstallStageText = nil
+        }
+        do {
+            let result = try await S3KextInstaller.downloadVerifyAndInstall(
+                driverVersion: ver,
+                currentBootArgs: rawBootArgs,
+                enableBootArgIfMissing: true
+            )
+            await reloadConfigAndSystem()
+            if result.alreadyPatched && !result.bootArgAdded {
+                showToast(
+                    l10n.t("Bộ kext S3 (\(result.releaseTag)) đã được cài sẵn và nvrms3fix đã bật.",
+                           "S3 kexts (\(result.releaseTag)) are already installed and nvrms3fix is active."),
+                    isError: false
+                )
+            } else {
+                let argNoteVi = result.bootArgAdded ? " và tự bật nvrms3fix=1" : ""
+                let argNoteEn = result.bootArgAdded ? " and enabled nvrms3fix=1" : ""
+                showToast(
+                    l10n.t("Đã cài xong NVRM.kext + NVRMFB.kext (\(result.releaseTag)) vào AuxKC\(argNoteVi). Khởi động lại máy để kích hoạt Sleep S3.",
+                           "Installed NVRM.kext + NVRMFB.kext (\(result.releaseTag)) into AuxKC\(argNoteEn). Reboot to activate S3 wake recovery."),
+                    isError: false
+                )
+            }
+        } catch {
+            showToast(error.localizedDescription, isError: true)
+        }
+    }
+
     func setNullMothGameModeEnabled(_ enabled: Bool) async {
         guard !isTogglingGameMode else { return }
         isTogglingGameMode = true
@@ -725,8 +788,11 @@ final class AppViewModel {
         async let zinkTask = SystemAccess.readLiveZinkControls()
         async let gameModeTask = SystemAccess.readNullMothGameModeStatus()
         async let s3Task = SystemAccess.readS3SleepStatus()
+        async let zinkDefaultsTask: ZinkDriverDefaults = Task.detached(priority: .utility) {
+            SystemAccess.readZinkDriverDefaults()
+        }.value
 
-        let (confText, bootArgs, kexts, zinkState, gmState, s3State) = await (confTask, bootTask, kextsTask, zinkTask, gameModeTask, s3Task)
+        let (confText, bootArgs, kexts, zinkState, gmState, s3State, zDefaults) = await (confTask, bootTask, kextsTask, zinkTask, gameModeTask, s3Task, zinkDefaultsTask)
 
         rawConfText = confText
         rawBootArgs = bootArgs
@@ -740,6 +806,7 @@ final class AppViewModel {
         loadedKexts = kexts
         liveControls = SystemAccess.readLiveKernelControls()
         liveZink = zinkState
+        zinkDefaults = zDefaults
         gameModeStatus = gmState
         s3Status = s3State
         launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)

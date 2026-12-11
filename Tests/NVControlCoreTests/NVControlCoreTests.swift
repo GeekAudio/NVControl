@@ -702,5 +702,122 @@ final class NVControlCoreTests: XCTestCase {
         )
         XCTAssertEqual(desktop.profileKind, .desktopExternal)
         XCTAssertEqual(S3SleepStatus().profileKind, .unknown)
+
+        let tmpDir = FileManager.default.temporaryDirectory
+        let patchedURL = tmpDir.appendingPathComponent("nvrm-patched-\(UUID().uuidString)")
+        let legacyURL = tmpDir.appendingPathComponent("nvrm-legacy-\(UUID().uuidString)")
+        let stockURL = tmpDir.appendingPathComponent("nvrm-stock-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: patchedURL)
+            try? FileManager.default.removeItem(at: legacyURL)
+            try? FileManager.default.removeItem(at: stockURL)
+        }
+        try Data("header\0nvrms3fix=1\0footer".utf8).write(to: patchedURL)
+        try Data("header\0nvrmloqs3=1\0footer".utf8).write(to: legacyURL)
+        try Data("header\0MXDS\0footer".utf8).write(to: stockURL)
+        XCTAssertTrue(SystemAccess.detectNvrmS3PatchBinary(at: patchedURL.path))
+        XCTAssertTrue(SystemAccess.detectNvrmS3PatchBinary(at: legacyURL.path))
+        XCTAssertFalse(SystemAccess.detectNvrmS3PatchBinary(at: stockURL.path))
+    }
+
+    func testS3KextReleaseSelectionAndSha256SumsParsing() throws {
+        let json = """
+        [
+          {
+            "tag_name": "v0.5.0-v3.4",
+            "draft": true,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.5.0-v3.4.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.5.0-v3.4/S3-eDP-Wake-Fix-0.5.0-v3.4.zip"}
+            ]
+          },
+          {
+            "tag_name": "v0.4.0-v3.4",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.4.0-v3.4.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.0-v3.4/S3-eDP-Wake-Fix-0.4.0-v3.4.zip"},
+              {"name": "S3-eDP-Wake-Fix-0.4.0-v3.4.SHA256SUMS", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.4.0-v3.4/S3-eDP-Wake-Fix-0.4.0-v3.4.SHA256SUMS"}
+            ]
+          },
+          {
+            "tag_name": "v0.3.0-v3.0.5",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.3.0-v3.0.5/S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip"}
+            ]
+          },
+          {
+            "tag_name": "v0.9.0-v3.9",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+              {"name": "S3-eDP-Wake-Fix-0.9.0-v3.9.zip", "browser_download_url": "http://evil.example.com/kit.zip"}
+            ]
+          }
+        ]
+        """
+        let data = Data(json.utf8)
+
+        let v34 = try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "3.4")
+        XCTAssertEqual(v34.tagName, "v0.4.0-v3.4")
+        XCTAssertEqual(v34.zipName, "S3-eDP-Wake-Fix-0.4.0-v3.4.zip")
+        XCTAssertNotNil(v34.sha256SumsURL)
+
+        let v305 = try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "v3.0.5")
+        XCTAssertEqual(v305.tagName, "v0.3.0-v3.0.5")
+        XCTAssertNil(v305.sha256SumsURL)
+
+        XCTAssertThrowsError(try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "3.9")) { err in
+            XCTAssertEqual(err as? S3KextInstallError, .unsupportedDriverVersion("3.9"))
+        }
+        XCTAssertThrowsError(try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "3.40"))
+
+        let sampleFile = FileManager.default.temporaryDirectory.appendingPathComponent("s3-sha-\(UUID().uuidString).zip")
+        defer { try? FileManager.default.removeItem(at: sampleFile) }
+        try Data("nvcontrol-s3-test-payload".utf8).write(to: sampleFile)
+        let actualSha = try S3KextInstaller.computeSHA256(fileURL: sampleFile)
+        let sums = "\(actualSha)  S3-eDP-Wake-Fix-0.4.0-v3.4.zip\n"
+        XCTAssertEqual(S3KextInstaller.parseSha256Sums(sums, filename: "S3-eDP-Wake-Fix-0.4.0-v3.4.zip"), actualSha)
+        XCTAssertNil(S3KextInstaller.parseSha256Sums(sums, filename: "other.zip"))
+
+        let status = S3SleepStatus(installedNvrmVersion: "3.0.4", installedNvrmFbVersion: "3.0.5")
+        XCTAssertEqual(status.driverReleaseKey, "3.0.5")
+    }
+
+    func testZinkDriverDefaultsFollowTuringAutoAndEnvLines() throws {
+        let turingNew = ZinkDriverDefaults(gpuGeneration: "Turing", driverHasTuringAuto: true)
+        XCTAssertTrue(turingNew.turingAutoActive)
+        XCTAssertEqual(turingNew.effectiveAsyncPresent(nil), "0")
+        XCTAssertEqual(turingNew.effectiveSkipFlushEvery(nil), "1")
+        XCTAssertEqual(turingNew.effectiveAsyncPresent("1"), "1")
+        XCTAssertEqual(turingNew.effectiveSkipFlushEvery("16"), "16")
+
+        let turingOld = ZinkDriverDefaults(gpuGeneration: "Turing", driverHasTuringAuto: false)
+        XCTAssertFalse(turingOld.turingAutoActive)
+        XCTAssertEqual(turingOld.effectiveAsyncPresent(nil), "1")
+        XCTAssertEqual(turingOld.effectiveSkipFlushEvery(nil), "16")
+
+        let ada = ZinkDriverDefaults(gpuGeneration: "Ada", driverHasTuringAuto: true)
+        XCTAssertFalse(ada.turingAutoActive)
+        XCTAssertEqual(ada.effectiveAsyncPresent(nil), "1")
+        XCTAssertEqual(ada.effectiveSkipFlushEvery(nil), "16")
+
+        let tmp = FileManager.default.temporaryDirectory
+        let newLib = tmp.appendingPathComponent("cgl-new-\(UUID().uuidString)")
+        let oldLib = tmp.appendingPathComponent("cgl-old-\(UUID().uuidString)")
+        defer {
+            try? FileManager.default.removeItem(at: newLib)
+            try? FileManager.default.removeItem(at: oldLib)
+        }
+        try Data("x\0nvrm-gpu-profile\0generation".utf8).write(to: newLib)
+        try Data("x\0NULLMOTH_PRESENT_MAILBOX\0".utf8).write(to: oldLib)
+        XCTAssertTrue(SystemAccess.detectCglTuringAuto(at: newLib.path))
+        XCTAssertFalse(SystemAccess.detectCglTuringAuto(at: oldLib.path))
+
+        let z = LiveZinkControls(asyncPresent: "0", skipFlushEvery: "1", glthread: "1")
+        XCTAssertEqual(z.envLines, ["NVKZINK_ASYNC_PRESENT=0", "NVKZINK_SKIP_FLUSH_EVERY=1", "NVKZINK_GLTHREAD=1"])
+        XCTAssertTrue(LiveZinkControls().envLines.isEmpty)
     }
 }

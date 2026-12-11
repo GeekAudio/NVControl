@@ -69,6 +69,51 @@ public struct LiveZinkControls: Equatable, Sendable {
     public var hasAnyOverride: Bool {
         asyncPresent != nil || presentMailbox != nil || skipFlushEvery != nil || glthread != nil || noError != nil || presentMode != nil || obsCompat != nil
     }
+
+    /// `KEY=VALUE` lines for every explicit override, ready to paste into a game launcher's environment variables.
+    public var envLines: [String] {
+        let pairs: [(String, String?)] = [
+            ("NVKZINK_ASYNC_PRESENT", asyncPresent),
+            ("NULLMOTH_PRESENT_MAILBOX", presentMailbox),
+            ("NVKZINK_SKIP_FLUSH_EVERY", skipFlushEvery),
+            ("NVKZINK_GLTHREAD", glthread),
+            ("NVKZINK_NO_ERROR", noError),
+            ("NVKZINK_PRESENT", presentMode),
+            ("NVKZINK_OBS_COMPAT", obsCompat)
+        ]
+        return pairs.compactMap { key, value in
+            guard let value, !value.isEmpty else { return nil }
+            return "\(key)=\(value)"
+        }
+    }
+}
+
+/// What the installed OpenGL/Zink bridge does when an env var is NOT set, for this machine's GPU.
+/// HighDelay ae20c80: on Turing (RTX 20 / GTX 16) libnvk_cgl reads `nvrm-gpu-profile.generation` and defaults to
+/// NVKZINK_ASYNC_PRESENT=0 and NVKZINK_SKIP_FLUSH_EVERY=1; an explicitly set variable always wins.
+public struct ZinkDriverDefaults: Equatable, Sendable {
+    public var gpuGeneration: String
+    public var driverHasTuringAuto: Bool
+
+    public init(gpuGeneration: String = "", driverHasTuringAuto: Bool = false) {
+        self.gpuGeneration = gpuGeneration
+        self.driverHasTuringAuto = driverHasTuringAuto
+    }
+
+    public var isTuring: Bool { gpuGeneration.lowercased().hasPrefix("turing") }
+    public var turingAutoActive: Bool { isTuring && driverHasTuringAuto }
+    public var asyncPresentDefault: String { turingAutoActive ? "0" : "1" }
+    public var skipFlushEveryDefault: String { turingAutoActive ? "1" : "16" }
+
+    public func effectiveAsyncPresent(_ override: String?) -> String {
+        if let override, !override.isEmpty { return override }
+        return asyncPresentDefault
+    }
+
+    public func effectiveSkipFlushEvery(_ override: String?) -> String {
+        if let override, !override.isEmpty { return override }
+        return skipFlushEveryDefault
+    }
 }
 
 public enum SystemCommandError: Error, LocalizedError, Sendable {
@@ -216,6 +261,35 @@ public enum SystemAccess {
         let res = await runProcess(executable: "/bin/sh", arguments: ["-c", script], timeoutSeconds: 3.0)
         guard res.exitCode == 0 else { return LiveZinkControls() }
         return parseLiveZinkEnvOutput(res.stdout)
+    }
+
+    public static let zinkCglBridgePath = "/Library/GPUBundles/nvmtl/zink/libnvk_cgl.dylib"
+
+    /// True when the installed CGL bridge carries HighDelay's Turing auto-defaults (it looks up `nvrm-gpu-profile`).
+    public static func detectCglTuringAuto(at path: String = zinkCglBridgePath) -> Bool {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else { return false }
+        return data.range(of: Data("nvrm-gpu-profile".utf8)) != nil
+    }
+
+    /// The GPU generation NVRM publishes in the NVIDIA PCI device's `nvrm-gpu-profile` ("Turing", "Ampere", "Ada", ...).
+    public static func readNvrmGpuGeneration() -> String {
+        var iter: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOPCIDevice"), &iter) == KERN_SUCCESS,
+              iter != 0 else { return "" }
+        defer { IOObjectRelease(iter) }
+        while case let entry = IOIteratorNext(iter), entry != 0 {
+            defer { IOObjectRelease(entry) }
+            guard let profile = IORegistryEntryCreateCFProperty(entry, "nvrm-gpu-profile" as CFString, kCFAllocatorDefault, 0)?
+                    .takeRetainedValue() as? [String: Any],
+                  let generation = profile["generation"] as? String,
+                  !generation.isEmpty else { continue }
+            return generation
+        }
+        return ""
+    }
+
+    public static func readZinkDriverDefaults() -> ZinkDriverDefaults {
+        ZinkDriverDefaults(gpuGeneration: readNvrmGpuGeneration(), driverHasTuringAuto: detectCglTuringAuto())
     }
 
     private static func validateZinkValue(key: String, value: String) throws {
@@ -810,8 +884,15 @@ public enum SystemAccess {
             defer { IOObjectRelease(rootDomain) }
             return IORegistryEntryCreateCFProperty(rootDomain, "IOPMDeepIdleSupported" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool
         }.value
+        async let kextInfoTask: (patched: Bool, nvrmVer: String, nvrmFbVer: String) = Task.detached(priority: .utility) {
+            (
+                detectNvrmS3PatchBinary(),
+                readBundleShortVersion(at: "/Library/Extensions/NVRM.kext/Contents/Info.plist"),
+                readBundleShortVersion(at: "/Library/Extensions/NVRMFB.kext/Contents/Info.plist")
+            )
+        }.value
 
-        let (pmRes, topology, deepIdle) = await (pmsetRes, topologyTask, deepIdleTask)
+        let (pmRes, topology, deepIdle, kextInfo) = await (pmsetRes, topologyTask, deepIdleTask, kextInfoTask)
         let pmValues = parsePmsetOutput(pmRes.stdout)
 
         return S3SleepStatus(
@@ -826,8 +907,32 @@ public enum SystemAccess {
             hasActiveIGpu: topology.hasActiveIGpu,
             s3FixBootArgActive: tokens.contains("nvrms3fix=1"),
             legacyLoqS3BootArgActive: tokens.contains("nvrmloqs3=1"),
-            nopmBootArgActive: tokens.contains("-nvrmnopm")
+            nopmBootArgActive: tokens.contains("-nvrmnopm"),
+            nvrmKextSupportsS3Fix: kextInfo.patched,
+            installedNvrmVersion: kextInfo.nvrmVer,
+            installedNvrmFbVersion: kextInfo.nvrmFbVer
         )
+    }
+
+    public static func readBundleShortVersion(at plistPath: String) -> String {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: plistPath)),
+              let dict = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] else {
+            return ""
+        }
+        if let short = dict["CFBundleShortVersionString"] as? String, !short.isEmpty {
+            return short.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if let ver = dict["CFBundleVersion"] as? String, !ver.isEmpty {
+            return ver.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return ""
+    }
+
+    public static func detectNvrmS3PatchBinary(at path: String = "/Library/Extensions/NVRM.kext/Contents/MacOS/NVRM") -> Bool {
+        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .mappedIfSafe) else {
+            return false
+        }
+        return data.range(of: Data("nvrms3fix".utf8)) != nil || data.range(of: Data("nvrmloqs3".utf8)) != nil
     }
 
     public static func applySafeS3Pmset() async throws {
@@ -887,11 +992,11 @@ public enum SystemAccess {
 
     // MARK: - Privileged Actions (macOS Admin Prompt)
 
-    private static func shellSingleQuote(_ str: String) -> String {
+    public static func shellSingleQuote(_ str: String) -> String {
         "'" + str.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
-    private static func runPrivilegedShell(_ script: String) async throws {
+    public static func runPrivilegedShell(_ script: String) async throws {
         let escapedForAppleScript = script
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")

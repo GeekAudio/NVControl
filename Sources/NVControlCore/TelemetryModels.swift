@@ -571,6 +571,9 @@ public struct S3SleepStatus: Equatable, Sendable {
     public var s3FixBootArgActive: Bool
     public var legacyLoqS3BootArgActive: Bool
     public var nopmBootArgActive: Bool
+    public var nvrmKextSupportsS3Fix: Bool
+    public var installedNvrmVersion: String
+    public var installedNvrmFbVersion: String
 
     public init(
         deepIdleSupported: Bool? = nil,
@@ -584,7 +587,10 @@ public struct S3SleepStatus: Equatable, Sendable {
         hasActiveIGpu: Bool = false,
         s3FixBootArgActive: Bool = false,
         legacyLoqS3BootArgActive: Bool = false,
-        nopmBootArgActive: Bool = false
+        nopmBootArgActive: Bool = false,
+        nvrmKextSupportsS3Fix: Bool = false,
+        installedNvrmVersion: String = "",
+        installedNvrmFbVersion: String = ""
     ) {
         self.deepIdleSupported = deepIdleSupported
         self.hibernatemode = hibernatemode
@@ -598,6 +604,16 @@ public struct S3SleepStatus: Equatable, Sendable {
         self.s3FixBootArgActive = s3FixBootArgActive
         self.legacyLoqS3BootArgActive = legacyLoqS3BootArgActive
         self.nopmBootArgActive = nopmBootArgActive
+        self.nvrmKextSupportsS3Fix = nvrmKextSupportsS3Fix
+        self.installedNvrmVersion = installedNvrmVersion
+        self.installedNvrmFbVersion = installedNvrmFbVersion
+    }
+
+    public var driverReleaseKey: String {
+        if !installedNvrmFbVersion.isEmpty {
+            return installedNvrmFbVersion
+        }
+        return installedNvrmVersion
     }
 
     public var profileKind: S3MachineProfile {

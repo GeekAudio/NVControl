@@ -386,15 +386,20 @@ struct PerformanceView: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(NVTheme.textPrimary)
 
-                            if let deepIdle = s3.deepIdleSupported {
+                            if !s3.driverReleaseKey.isEmpty {
+                                StatusPill(text: "NVRM v\(s3.driverReleaseKey)", tone: .neutral)
+                            }
+
+                            if s3.deepIdleSupported == true {
                                 StatusPill(
-                                    text: deepIdle
-                                        ? l.t("S3 Deep Idle: Hỗ trợ", "S3 Deep Idle: Supported")
-                                        : l.t("S3 Deep Idle: Tắt", "S3 Deep Idle: Off"),
-                                    tone: deepIdle ? .positive : .warning
+                                    text: l.t("Deep Idle (S0ix): Đang bật", "Deep Idle (S0ix): Active"),
+                                    tone: .warning
                                 )
                             } else {
-                                StatusPill(text: l.t("Deep Idle: N/A", "Deep Idle: N/A"), tone: .neutral)
+                                StatusPill(
+                                    text: l.t("ACPI S3: Sẵn sàng", "ACPI S3: Ready"),
+                                    tone: .positive
+                                )
                             }
                         }
                         if !s3.gpuAcpiPath.isEmpty {
@@ -412,15 +417,17 @@ struct PerformanceView: View {
                 Divider().overlay(NVTheme.hairline)
 
                 HStack(alignment: .center, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 7) {
                             Text(l.t("Phục hồi màn hình sau Sleep S3 (nvrms3fix=1)", "Universal S3 Wake Recovery (nvrms3fix=1)"))
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(NVTheme.textPrimary)
-                            if s3.anyS3FixBootArgActive {
-                                StatusPill(text: l.t("Đang bật", "Active"), tone: .positive, icon: "checkmark.circle.fill")
+                            if !s3.nvrmKextSupportsS3Fix {
+                                StatusPill(text: l.t("NVRM.kext chưa có vá S3", "NVRM.kext Unpatched"), tone: .warning, icon: "exclamationmark.triangle.fill")
+                            } else if s3.anyS3FixBootArgActive {
+                                StatusPill(text: l.t("Đang bật (Kext đã vá)", "Active (Patched Kext)"), tone: .positive, icon: "checkmark.circle.fill")
                             } else {
-                                StatusPill(text: l.t("Đang tắt", "Off"), tone: .neutral)
+                                StatusPill(text: l.t("Kext đã vá · Đang tắt", "Patched Kext · Off"), tone: .neutral)
                             }
                             if s3FixChanged {
                                 StatusPill(text: l.t("Chờ Áp dụng + Reboot", "Pending Apply + Reboot"), tone: .warning)
@@ -432,6 +439,42 @@ struct PerformanceView: View {
                         ))
                         .font(.system(size: 11.5))
                         .foregroundStyle(NVTheme.textSecondary)
+
+                        if !s3.nvrmKextSupportsS3Fix {
+                            Text(l.t(
+                                "NVRM.kext hiện tại chưa có bản vá S3. Bấm nút bên dưới để tự động tải đúng cặp NVRM.kext + NVRMFB.kext theo phiên bản driver, kiểm tra SHA-256, backup AuxKC và cài luôn.",
+                                "Installed NVRM.kext is unpatched. Click below to auto-download the matching NVRM.kext + NVRMFB.kext pair, verify SHA-256, back up AuxKC, and install."
+                            ))
+                            .font(.system(size: 11))
+                            .foregroundStyle(NVTheme.warning)
+
+                            HStack(spacing: 10) {
+                                if viewModel.isInstallingS3Kexts {
+                                    ProgressView().controlSize(.small)
+                                    Text(viewModel.s3InstallStageText ?? l.t("Đang cài Kext S3...", "Installing S3 Kexts..."))
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(NVTheme.textSecondary)
+                                } else {
+                                    let verSuffix = s3.driverReleaseKey.isEmpty ? "" : " (v\(s3.driverReleaseKey))"
+                                    Button {
+                                        Task { await viewModel.installMatchingS3Kexts() }
+                                    } label: {
+                                        Label(
+                                            l.t("Tự động tải & cài 2 Kext S3\(verSuffix)", "Auto-Install 2 S3 Kexts\(verSuffix)"),
+                                            systemImage: "arrow.down.circle.fill"
+                                        )
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(NVTheme.accent)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(NVTheme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.38), lineWidth: 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.top, 2)
+                        }
 
                         if nopmConflict && s3FixDraftOn {
                             Text(l.t(
@@ -533,6 +576,8 @@ struct PerformanceView: View {
 
     private var liveZinkControlsCard: some View {
         let z = viewModel.liveZink
+        let zd = viewModel.zinkDefaults
+        let turingAuto = zd.turingAutoActive
         return ProGroupCard(
             title: l.t("OpenGL / Zink trực tiếp (Chống nháy Turing / Small-BAR · Không cần mật khẩu)", "Live OpenGL / Zink Controls (Turing / Small-BAR Anti-Flicker · No Password)"),
             icon: "cube.transparent"
@@ -543,22 +588,37 @@ struct PerformanceView: View {
                         .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(NVTheme.textSecondary)
 
-                    Button {
-                        Task { await viewModel.applyZinkTuringAntiFlicker() }
-                    } label: {
+                    if turingAuto {
                         HStack(spacing: 5) {
-                            Image(systemName: "shield.lefthalf.filled")
+                            Image(systemName: "checkmark.shield.fill")
                                 .font(.system(size: 11))
-                            Text(l.t("Sửa nháy Turing (1-click)", "Turing Anti-Flicker (1-click)"))
+                            Text(l.t("Turing: driver tự chống nháy", "Turing: driver auto anti-flicker"))
                                 .font(.system(size: 11.5, weight: .semibold))
                         }
                         .foregroundStyle(NVTheme.accent)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(NVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.35), lineWidth: 1))
+                        .help(l.t("Driver đã mặc định ASYNC_PRESENT=0 và SKIP_FLUSH_EVERY=1 trên Turing, không cần ghi đè.",
+                                  "The driver already defaults to ASYNC_PRESENT=0 and SKIP_FLUSH_EVERY=1 on Turing; no override needed."))
+                    } else {
+                        Button {
+                            Task { await viewModel.applyZinkTuringAntiFlicker() }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "shield.lefthalf.filled")
+                                    .font(.system(size: 11))
+                                Text(l.t("Sửa nháy Turing (1-click)", "Turing Anti-Flicker (1-click)"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                            }
+                            .foregroundStyle(NVTheme.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(NVTheme.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.accent.opacity(0.35), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
 
                     Button {
                         Task { await viewModel.applyZinkBoostFPS() }
@@ -598,13 +658,36 @@ struct PerformanceView: View {
                 .padding(.vertical, 10)
                 Rectangle().fill(NVTheme.hairline).frame(height: 1)
 
+                VStack(alignment: .leading, spacing: 3) {
+                    let gen = zd.gpuGeneration.isEmpty ? l.t("không rõ", "unknown") : zd.gpuGeneration
+                    let asyncSrc = z.asyncPresent == nil ? l.t("mặc định driver", "driver default") : l.t("ghi đè", "override")
+                    let flushSrc = z.skipFlushEvery == nil ? l.t("mặc định driver", "driver default") : l.t("ghi đè", "override")
+                    Text(l.t("Driver đang chạy thực tế (GPU \(gen)):", "Driver effective settings (GPU \(gen)):"))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(NVTheme.textPrimary)
+                    Text("NVKZINK_ASYNC_PRESENT=\(zd.effectiveAsyncPresent(z.asyncPresent)) (\(asyncSrc)) · NVKZINK_SKIP_FLUSH_EVERY=\(zd.effectiveSkipFlushEvery(z.skipFlushEvery)) (\(flushSrc))")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(NVTheme.textSecondary)
+                        .textSelection(.enabled)
+                    if zd.isTuring && !zd.driverHasTuringAuto {
+                        Text(l.t("libnvk_cgl.dylib đang cài chưa có mặc định Turing tự động (HighDelay ae20c80) — dùng nút Sửa nháy Turing hoặc cập nhật driver.",
+                               "Installed libnvk_cgl.dylib predates HighDelay's Turing auto-defaults (ae20c80) — use Turing Anti-Flicker or update the driver."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(NVTheme.warning)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+
                 zinkChoiceRow(
                     title: l.t("Đẩy khung hình bất đồng bộ (NVKZINK_ASYNC_PRESENT)", "Async Present Thread (NVKZINK_ASYNC_PRESENT)"),
                     subtitle: l.t("Tắt (0) để sửa nháy OpenGL trên Turing / Small-BAR 256 MB; áp dụng ngay cho app OpenGL mở mới.", "Set Off (0) to fix OpenGL flicker on Turing / Small-BAR 256 MB; applies instantly to new OpenGL launches."),
                     current: z.asyncPresent,
                     key: "NVKZINK_ASYNC_PRESENT",
                     options: [
-                        (nil, l.t("Mặc định (Bật)", "Default (On)")),
+                        (nil, turingAuto ? l.t("Mặc định (Tắt · Turing tự động)", "Default (Off · Turing auto)") : l.t("Mặc định (Bật)", "Default (On)")),
                         ("1", l.t("Bật (1)", "On (1)")),
                         ("0", l.t("Tắt · Chống nháy (0)", "Off · Anti-Flicker (0)"))
                     ]
@@ -628,10 +711,11 @@ struct PerformanceView: View {
                     current: z.skipFlushEvery,
                     key: "NVKZINK_SKIP_FLUSH_EVERY",
                     options: [
-                        (nil, l.t("Mặc định (16)", "Default (16)")),
+                        (nil, turingAuto ? l.t("Mặc định (1 · Turing tự động)", "Default (1 · Turing auto)") : l.t("Mặc định (16)", "Default (16)")),
                         ("1", l.t("1 · Turing chống nháy", "1 · Turing Anti-Flicker")),
                         ("4", "4"),
                         ("8", "8"),
+                        ("16", l.t("16 · Gom batch", "16 · Batched")),
                         ("0", l.t("0 · Chỉ khi present", "0 · On Present Only"))
                     ]
                 )
@@ -684,14 +768,27 @@ struct PerformanceView: View {
                         ("0", l.t("Tắt (0)", "Off (0)"))
                     ]
                 )
-                if z.hasAnyOverride {
-                    Rectangle().fill(NVTheme.hairline).frame(height: 1)
-                    HStack {
-                        Text(l.t("Ghi đè qua launchctl setenv có hiệu lực ngay với mọi app OpenGL mở mới trong phiên hiện tại.",
-                               "Overrides via launchctl setenv apply immediately to newly launched OpenGL apps in this session."))
-                            .font(.system(size: 11))
-                            .foregroundStyle(NVTheme.textTertiary)
-                        Spacer()
+                Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                HStack(alignment: .center, spacing: 10) {
+                    Text(l.t("Ghi đè (launchctl setenv) chỉ ăn vào app mở MỚI. Minecraft: Quit hẳn launcher rồi mở lại, hoặc dán env vào mục Environment Variables của Prism / MultiMC / ATLauncher.",
+                           "Overrides (launchctl setenv) reach only NEWLY launched apps. Minecraft: fully quit and reopen the launcher, or paste the env into Prism / MultiMC / ATLauncher Environment Variables."))
+                        .font(.system(size: 11))
+                        .foregroundStyle(NVTheme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button {
+                        viewModel.copyZinkEnvForLaunchers()
+                    } label: {
+                        Label(l.t("Copy env cho launcher", "Copy env for launcher"), systemImage: "doc.on.doc")
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(NVTheme.textPrimary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(NVTheme.surfaceElevated, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(NVTheme.hairline, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    if z.hasAnyOverride {
                         Button {
                             Task { await viewModel.resetLiveZinkDefaults() }
                         } label: {
@@ -705,9 +802,9 @@ struct PerformanceView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             }
         }
     }
