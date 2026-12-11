@@ -69,7 +69,7 @@ struct MenuBarPopoverView: View {
             VStack(spacing: 8) {
                 let wiredCap = max(viewModel.kernel.capWiredMiB, 1024)
                 CapacityMeterBar(
-                    title: l.t("NVRM Wired 内存", "NVRM Wired RAM"),
+                    title: l.t("NVRM 锁定内存", "NVRM Wired RAM"),
                     valueLabel: String(format: "%.0f / %.0f MiB", viewModel.kernel.wiredMiB, wiredCap),
                     fraction: viewModel.kernel.wiredMiB / wiredCap,
                     peakFraction: viewModel.kernel.peakWiredMiB / wiredCap,

@@ -340,7 +340,7 @@ struct SystemView: View {
                             Button {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(k.uuid, forType: .string)
-                                viewModel.showToast(l.t("已复制 \(k.bundleId) 的 UUID。", "Copied UUID for \(k.bundleId)."), isError: false)
+                                viewModel.showToast("已复制 \(k.bundleId) 的 UUID。", "Copied UUID for \(k.bundleId).")
                             } label: {
                                 Image(systemName: "doc.on.doc")
                                     .font(.system(size: 11))

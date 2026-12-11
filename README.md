@@ -186,7 +186,7 @@ bash scripts/build_dmg.sh
 
 ```bash
 curl -fL "https://github.com/GeekAudio/NVControl/releases/latest/download/NVControl-v1.7.0-macos-x86_64.zip" -o /tmp/NVControl.zip \
-  && pkill -x NVControl 2>/dev/null || true \
+  && (pkill -x NVControl 2>/dev/null || true) \
   && rm -rf /Applications/NVControl.app \
   && ditto -xk /tmp/NVControl.zip /Applications/ \
   && rm -f /tmp/NVControl.zip \

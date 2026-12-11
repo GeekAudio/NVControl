@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             let langIdx = CommandLine.arguments.firstIndex(of: "--lang")
             let langCode = langIdx.flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
-            let isZH = (langCode ?? "zh") != "en"
+            let language = langCode.flatMap(AppLanguage.init(rawValue:)) ?? .preferred
             let controller = GPUDemoWindowController()
             standaloneDemo = controller
 
@@ -93,7 +93,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 exit(ok ? 0 : 1)
             }
 
-            controller.present(mode: mode, isChinese: isZH)
+            DistributedNotificationCenter.default().addObserver(
+                self,
+                selector: #selector(handlePrefsChanged(_:)),
+                name: kPrefsChangedNotificationName,
+                object: nil
+            )
+            controller.present(mode: mode, isChinese: language == .zh)
             return
         }
 
@@ -111,6 +117,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
 
             setupWindowChildAppMenu()
+            viewModel.onLanguageChange = { [weak self] in
+                self?.setupWindowChildAppMenu()
+            }
             let dnc = DistributedNotificationCenter.default()
             dnc.addObserver(
                 self,
@@ -186,7 +195,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     @objc private func handlePrefsChanged(_ notification: Notification) {
-        guard !isUIWindowProcess, !isDemoOnlyProcess else { return }
+        if isDemoOnlyProcess {
+            if let rawLanguage = notification.object as? String,
+               let language = AppLanguage(rawValue: rawLanguage) {
+                standaloneDemo?.updateLanguage(isChinese: language == .zh)
+            }
+            return
+        }
+        guard !isUIWindowProcess else { return }
         loadAgentPrefs()
         updateAgentStatusTitle()
         updateAgentPollingLoop()
@@ -241,8 +257,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let mainMenu = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        let closeTitle = (UserDefaults.standard.string(forKey: "NVControl.language") == "en") ? "Close Window" : "关闭窗口（收起到菜单栏）"
-        let quitTitle = (UserDefaults.standard.string(forKey: "NVControl.language") == "en") ? "Quit NVControl Completely" : "完全退出 NVControl"
+        let l = viewModel.l10n
+        let closeTitle = l.t("关闭窗口（收起到菜单栏）", "Close Window")
+        let quitTitle = l.t("完全退出 NVControl", "Quit NVControl Completely")
 
         let closeItem = NSMenuItem(title: closeTitle, action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appMenu.addItem(closeItem)
@@ -299,11 +316,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func loadAgentPrefs() {
         let ud = UserDefaults.standard
-        if let rawLang = ud.string(forKey: "NVControl.language"), let parsed = AppLanguage(rawValue: rawLang) {
-            agentLanguage = parsed
-        } else {
-            agentLanguage = .zh
-        }
+        agentLanguage = .preferred
         if let rawMenu = ud.string(forKey: "NVControl.menuBarMode"), let parsed = MenuBarDisplayMode(rawValue: rawMenu) {
             agentMenuBarMode = parsed
         } else {
@@ -467,14 +480,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let vramStr = agentKernel.vramBudgetBytes > 0
             ? String(format: "%.0f / %.0f MiB VRAM", agentKernel.vramMappedMiB, agentKernel.vramBudgetMiB)
             : String(format: "%.0f MiB VRAM", agentKernel.vramMappedMiB)
-        let kLine = String(format: "%@  ·  Wired %.0f MiB", vramStr, agentKernel.wiredMiB)
+        let l = L10n(lang: agentLanguage)
+        let kLine = String(format: l.t("%@  ·  锁定内存 %.0f MiB", "%@  ·  Wired %.0f MiB"), vramStr, agentKernel.wiredMiB)
         let kItem = NSMenuItem(title: kLine, action: nil, keyEquivalent: "")
         kItem.isEnabled = false
         menu.addItem(kItem)
 
         if FileManager.default.fileExists(atPath: NullMothGameModeStatus.activeMarkerPath) {
             let gmItem = NSMenuItem(
-                title: isZH ? "NullMoth Game Mode：运行中" : "NullMoth Game Mode: Active",
+                title: l.t("NullMoth 游戏模式：运行中", "NullMoth Game Mode: Active"),
                 action: nil,
                 keyEquivalent: ""
             )
@@ -493,7 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(openItem)
 
         let dlssItem = NSMenuItem(
-            title: isZH ? "测试 DLSS 4（Port Atrium RTX）" : "Test DLSS 4 (Port Atrium RTX)",
+            title: l.t("测试 DLSS 4（Port Horizon RTX）", "Test DLSS 4 (Port Horizon RTX)"),
             action: #selector(menuRunDlssDemo(_:)),
             keyEquivalent: ""
         )

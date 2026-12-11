@@ -201,7 +201,7 @@ struct DisplayView: View {
 
                 HStack(spacing: 18) {
                     toneSlider(
-                        label: "Gamma",
+                        label: l.t("伽马", "Gamma"),
                         valueText: String(format: "%.2f", viewModel.liveColorTone.gamma),
                         value: Binding(
                             get: { viewModel.liveColorTone.gamma },
@@ -377,7 +377,7 @@ struct ProSettingRow: View {
                         in: minVal...maxVal,
                         step: step
                     ) {
-                        Text("\(num) \(unit)")
+                        Text("\(num) \(l.settingUnit(unit))")
                             .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(NVTheme.textPrimary)
                             .frame(minWidth: 74, alignment: .trailing)

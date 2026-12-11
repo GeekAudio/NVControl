@@ -58,12 +58,30 @@ struct BenchmarkRunReport: Codable, Sendable {
 
 struct BenchmarkResultView: View {
     let report: BenchmarkRunReport
-    let isChinese: Bool
+    var isChinese: Bool
     let onCompareAlternate: () -> Void
     let onRunStressTest: () -> Void
     let onClose: () -> Void
 
-    private func t(_ zh: String, _ en: String) -> String { isChinese ? zh : en }
+    private var l: L10n { L10n(lang: isChinese ? .zh : .en) }
+
+    private func t(_ zh: String, _ en: String) -> String { l.t(zh, en) }
+
+    private var gradeLabel: String {
+        switch report.gradeLabel {
+        case "LEGENDARY": return t("顶尖", report.gradeLabel)
+        case "EXCELLENT": return t("卓越", report.gradeLabel)
+        case "GREAT": return t("优秀", report.gradeLabel)
+        case "SOLID": return t("良好", report.gradeLabel)
+        default: return report.gradeLabel
+        }
+    }
+
+    private var modeTitle: String {
+        report.isNativeRT
+            ? t("原生光线追踪（1440×810）", "Native 1440×810 RT")
+            : t("光线追踪 + NVIDIA DLSS 4（640×360 → 1440×810）", report.modeTitle)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -99,7 +117,7 @@ struct BenchmarkResultView: View {
                         .tracking(1.0)
                         .foregroundStyle(Color(red: 0.463, green: 0.725, blue: 0.0))
 
-                    Text(report.gradeLabel)
+                    Text(gradeLabel)
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7)
@@ -107,11 +125,13 @@ struct BenchmarkResultView: View {
                         .background(Color(red: 0.463, green: 0.725, blue: 0.0).opacity(0.24), in: Capsule())
                 }
 
-                Text("\(report.sceneTitle)  ·  \(report.modeTitle)")
+                Text("\(report.sceneTitle)  ·  \(modeTitle)")
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .foregroundStyle(Color.white.opacity(0.95))
 
-                Text("\(report.gpuName)  ·  \(report.totalTriangles.formatted()) BVH tris  ·  \(report.scalerName)")
+                let triangles = report.totalTriangles.formatted()
+                let geometry = t("\(triangles) 个 BVH 三角形", "\(triangles) BVH tris")
+                Text("\(report.gpuName)  ·  \(geometry)  ·  \(l.scalerLabel(report.scalerName))")
                     .font(.system(size: 11))
                     .foregroundStyle(Color.white.opacity(0.58))
                     .lineLimit(1)
@@ -125,11 +145,11 @@ struct BenchmarkResultView: View {
                     .foregroundStyle(Color(red: 0.463, green: 0.725, blue: 0.0))
                 if let prevFps = report.previousCompareFps, prevFps > 0.1, let prevLabel = report.previousCompareLabel {
                     let ratio = report.avgFps / prevFps
-                    Text(String(format: "%.2f× vs %@", ratio, prevLabel))
+                    Text(String(format: t("较 %2$@ 为 %1$.2f 倍", "%.2f× vs %@"), ratio, l.scalerLabel(prevLabel)))
                         .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(ratio >= 1.0 ? Color(red: 0.463, green: 0.725, blue: 0.0) : Color.white.opacity(0.65))
                 } else {
-                    Text(t("图形分数（GRAPHICS SCORE）", "GRAPHICS SCORE"))
+                    Text(t("图形分数", "GRAPHICS SCORE"))
                         .font(.system(size: 10, weight: .semibold))
                         .tracking(0.6)
                         .foregroundStyle(Color.white.opacity(0.52))
@@ -180,7 +200,8 @@ struct BenchmarkResultView: View {
             kpiTile(
                 title: t("帧率", "FRAME RATE"),
                 primary: String(format: "%.1f FPS", report.avgFps),
-                sub: String(format: "1%% Low: %.1f  ·  0.1%%: %.1f", report.onePercentLowFps, report.zeroPointOnePercentLowFps)
+                sub: String(format: t("最低 1%%：%.1f · 0.1%%：%.1f", "1%% Low: %.1f  ·  0.1%%: %.1f"),
+                            report.onePercentLowFps, report.zeroPointOnePercentLowFps)
             )
             kpiTile(
                 title: t("帧时间与光线追踪", "FRAME TIME & RT"),
@@ -402,6 +423,8 @@ struct BenchmarkResultView: View {
 
     private func exportJSONReport() {
         let panel = NSSavePanel()
+        panel.title = t("导出基准测试结果", "Export Benchmark Result")
+        panel.prompt = t("导出", "Export")
         panel.allowedContentTypes = [.json]
         let slug = report.sceneTitle.lowercased().replacingOccurrences(of: " ", with: "-")
         panel.nameFieldStringValue = "nvcontrol-3dmark-\(slug)-\(report.score).json"

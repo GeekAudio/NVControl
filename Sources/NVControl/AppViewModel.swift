@@ -73,7 +73,6 @@ enum TelemetryPollMode: String, CaseIterable, Identifiable {
 @MainActor
 @Observable
 final class AppViewModel {
-    private static let langKey = "NVControl.language"
     private static let menuModeKey = "NVControl.menuBarMode"
     private static let pollModeKey = "NVControl.pollMode"
     private static let autoUpdateKey = "NVControl.autoCheckUpdates"
@@ -95,15 +94,19 @@ final class AppViewModel {
 
     var language: AppLanguage {
         didSet {
-            UserDefaults.standard.set(language.rawValue, forKey: Self.langKey)
+            guard language != oldValue else { return }
+            UserDefaults.standard.set(language.rawValue, forKey: AppLanguage.preferenceKey)
+            onLanguageChange?()
             DistributedNotificationCenter.default().postNotificationName(
                 Notification.Name("io.github.geekaudio.NVControl.prefsChanged"),
-                object: nil,
+                object: language.rawValue,
                 userInfo: nil,
                 deliverImmediately: true
             )
         }
     }
+
+    @ObservationIgnored var onLanguageChange: (() -> Void)?
 
     var menuBarMode: MenuBarDisplayMode {
         didSet {
@@ -166,8 +169,21 @@ final class AppViewModel {
     }
     var isCheckingUpdates: Bool = false
     var availableUpdate: ReleaseInfo? = nil
-    var updateStatusMessage: String? = nil
+    private var lastUpdateResult: UpdateCheckResult?
     var updateBannerDismissed: Bool = false
+
+    var updateStatusMessage: String? {
+        switch lastUpdateResult {
+        case let .updateAvailable(_, release):
+            return l10n.t("发现新版本 v\(release.version)", "Update v\(release.version) is available")
+        case let .upToDate(current, _):
+            return l10n.t("已是最新版本（v\(current)）", "Up to date (v\(current))")
+        case .failed:
+            return l10n.t("检查更新失败", "Update check failed")
+        case nil:
+            return nil
+        }
+    }
 
     var currentVersionString: String {
         UpdateChecker.currentBundleVersion().description
@@ -206,8 +222,11 @@ final class AppViewModel {
     var isApplying: Bool = false
     var hasLoadedSystemDiagnostics: Bool = false
     var hasLoadedShaderCacheSize: Bool = false
-    var bannerMessage: String? = nil
-    var bannerIsError: Bool = false
+    private var bannerText: (zh: String, en: String)?
+    var bannerMessage: String? {
+        bannerText.map { l10n.t($0.zh, $0.en) }
+    }
+    private(set) var bannerIsError: Bool = false
 
     private var telemetryTask: Task<Void, Never>?
     private var smiTask: Task<Void, Never>?
@@ -220,13 +239,7 @@ final class AppViewModel {
     var onMenuBarUpdate: ((String) -> Void)?
 
     init() {
-        if let saved = UserDefaults.standard.string(forKey: Self.langKey),
-           let parsed = AppLanguage(rawValue: saved) {
-            self.language = parsed
-        } else {
-            let preferred = Locale.preferredLanguages.first?.lowercased() ?? ""
-            self.language = preferred.hasPrefix("en") ? .en : .zh
-        }
+        self.language = AppLanguage.preferred
 
         if let savedMenu = UserDefaults.standard.string(forKey: Self.menuModeKey),
            let parsedMenu = MenuBarDisplayMode(rawValue: savedMenu) {
@@ -366,36 +379,28 @@ final class AppViewModel {
         case let .updateAvailable(_, release):
             availableUpdate = release
             updateBannerDismissed = false
-            updateStatusMessage = l10n.t(
-                "发现新版本 v\(release.version.description)",
-                "Update v\(release.version.description) is available"
-            )
+            lastUpdateResult = result
             if manual {
                 showToast(
-                    l10n.t("发现 NVControl v\(release.version.description)！点击即可下载 .dmg 安装包。",
-                           "Found NVControl v\(release.version.description)! Click to download the .dmg installer."),
-                    isError: false
+                    "发现 NVControl v\(release.version.description)！点击即可下载 .dmg 安装包。",
+                    "Found NVControl v\(release.version.description)! Click to download the .dmg installer."
                 )
             }
         case let .upToDate(current, _):
             availableUpdate = nil
-            updateStatusMessage = l10n.t(
-                "已是最新版本（v\(current.description)）",
-                "Up to date (v\(current.description))"
-            )
+            lastUpdateResult = result
             if manual {
                 showToast(
-                    l10n.t("NVControl v\(current.description) 已是最新版本。",
-                           "NVControl v\(current.description) is already up to date."),
-                    isError: false
+                    "NVControl v\(current.description) 已是最新版本。",
+                    "NVControl v\(current.description) is already up to date."
                 )
             }
         case let .failed(reason):
             if manual {
-                updateStatusMessage = l10n.t("检查更新失败", "Update check failed")
+                lastUpdateResult = result
                 showToast(
-                    l10n.t("无法检查更新：\(reason)",
-                           "Unable to check for updates: \(reason)"),
+                    "无法检查更新：\(reason)",
+                    "Unable to check for updates: \(reason)",
                     isError: true
                 )
             }
@@ -544,12 +549,11 @@ final class AppViewModel {
         if LiveDisplayControl.applyDisplayMode(displayID: displayID, option: option) {
             refreshDisplays()
             showToast(
-                l10n.t("已立即切换到 \(option.resolutionLabel) · \(option.refreshHz) Hz（无需重启）。",
-                       "Switched live to \(option.resolutionLabel) · \(option.refreshHz) Hz (no reboot)."),
-                isError: false
+                "已立即切换到 \(option.resolutionLabel) · \(option.refreshHz) Hz（无需重启）。",
+                "Switched live to \(option.resolutionLabel) · \(option.refreshHz) Hz (no reboot)."
             )
         } else {
-            showToast(l10n.t("无法切换此显示模式。", "Failed to switch display mode."), isError: true)
+            showToast("无法切换此显示模式。", "Failed to switch display mode.", isError: true)
         }
     }
 
@@ -561,7 +565,7 @@ final class AppViewModel {
     func resetLiveColorTone() {
         liveColorTone = LiveColorTone()
         LiveDisplayControl.resetColorTone()
-        showToast(l10n.t("已恢复显示器默认 ColorSync LUT。", "Restored default display ColorSync LUT."), isError: false)
+        showToast("已恢复显示器默认 ColorSync LUT。", "Restored default display ColorSync LUT.")
     }
 
     func toggleLiveSysctl(name: String, enabled: Bool) async {
@@ -572,16 +576,15 @@ final class AppViewModel {
             liveControls = SystemAccess.readLiveKernelControls()
             kernel = SystemAccess.readKernelTelemetry()
             showToast(
-                l10n.t("已立即应用 \(name)=\(enabled ? 1 : 0)（无需重启）。",
-                       "Applied \(name)=\(enabled ? 1 : 0) live (no reboot)."),
-                isError: false
+                "已立即应用 \(name)=\(enabled ? 1 : 0)（无需重启）。",
+                "Applied \(name)=\(enabled ? 1 : 0) live (no reboot)."
             )
         } catch let err as SystemCommandError where err == .cancelledByUser {
             liveControls = SystemAccess.readLiveKernelControls()
-            showToast(l10n.t("已取消实时 sysctl 更改。", "Cancelled live sysctl change."), isError: false)
+            showToast("已取消实时 sysctl 更改。", "Cancelled live sysctl change.")
         } catch {
             liveControls = SystemAccess.readLiveKernelControls()
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法更改实时内核设置", "Could not change the live kernel setting")
         }
     }
 
@@ -589,15 +592,14 @@ final class AppViewModel {
         do {
             try await SystemAccess.setLiveZinkEnv(key: key, value: value)
             liveZink = await SystemAccess.readLiveZinkControls()
-            let desc = value.map { "\(key)=\($0)" } ?? "\(key) (Default)"
+            let assignment = value.map { "\(key)=\($0)" }
             showToast(
-                l10n.t("已为新打开的 OpenGL/Zink 应用立即应用 \(desc)（无需重启）。",
-                       "Applied \(desc) live for newly launched OpenGL/Zink apps (no reboot)."),
-                isError: false
+                "已立即设置 \(assignment ?? "\(key)（默认）")，对新打开的 OpenGL/Zink 应用生效。",
+                "Applied \(assignment ?? "\(key) (Default)") live for newly launched OpenGL/Zink apps (no reboot)."
             )
         } catch {
             liveZink = await SystemAccess.readLiveZinkControls()
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法更改 OpenGL/Zink 设置", "Could not change the OpenGL/Zink setting")
         }
     }
 
@@ -606,13 +608,12 @@ final class AppViewModel {
             try await SystemAccess.resetAllLiveZinkEnv()
             liveZink = await SystemAccess.readLiveZinkControls()
             showToast(
-                l10n.t("已清除全部 OpenGL/Zink 覆盖项并恢复驱动默认值。",
-                       "Cleared all live OpenGL/Zink overrides back to driver defaults."),
-                isError: false
+                "已清除全部 OpenGL/Zink 覆盖项并恢复驱动默认值。",
+                "Cleared all live OpenGL/Zink overrides back to driver defaults."
             )
         } catch {
             liveZink = await SystemAccess.readLiveZinkControls()
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法恢复 OpenGL/Zink 默认值", "Could not reset the OpenGL/Zink defaults")
         }
     }
 
@@ -625,13 +626,12 @@ final class AppViewModel {
             ])
             liveZink = await SystemAccess.readLiveZinkControls()
             showToast(
-                l10n.t("已启用 Turing / Small-BAR OpenGL 防闪烁（SKIP_FLUSH=1、ASYNC=0、MAILBOX=0）。请重新打开游戏/OpenGL 应用。",
-                       "Enabled Turing / Small-BAR OpenGL anti-flicker (SKIP_FLUSH=1, ASYNC=0, MAILBOX=0). Relaunch OpenGL apps to apply."),
-                isError: false
+                "已启用 Turing / Small-BAR OpenGL 防闪烁（SKIP_FLUSH=1、ASYNC=0、MAILBOX=0）。请重新打开游戏/OpenGL 应用。",
+                "Enabled Turing / Small-BAR OpenGL anti-flicker (SKIP_FLUSH=1, ASYNC=0, MAILBOX=0). Relaunch OpenGL apps to apply."
             )
         } catch {
             liveZink = await SystemAccess.readLiveZinkControls()
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法启用 OpenGL 防闪烁", "Could not enable the OpenGL anti-flicker settings")
         }
     }
 
@@ -647,13 +647,12 @@ final class AppViewModel {
             ])
             liveZink = await SystemAccess.readLiveZinkControls()
             showToast(
-                l10n.t("已启用 OpenGL 帧率优化（glthread=1、no_error=1、present=native）。请重新打开 Minecraft/OpenGL 应用。",
-                       "Enabled OpenGL FPS boost (glthread=1, no_error=1, present=native). Relaunch Minecraft/OpenGL apps to apply."),
-                isError: false
+                "已启用 OpenGL 帧率优化（glthread=1、no_error=1、present=native）。请重新打开 Minecraft/OpenGL 应用。",
+                "Enabled OpenGL FPS boost (glthread=1, no_error=1, present=native). Relaunch Minecraft/OpenGL apps to apply."
             )
         } catch {
             liveZink = await SystemAccess.readLiveZinkControls()
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法启用 OpenGL 帧率优化", "Could not enable the OpenGL FPS settings")
         }
     }
 
@@ -666,18 +665,18 @@ final class AppViewModel {
             await reloadConfigAndSystem()
             showToast(
                 enabled
-                    ? l10n.t("已重新启用 NullMoth Game Mode（daemon + indicator），并恢复 nvrm610.conf 中的默认 GPU 优先级。",
-                             "Enabled NullMoth Game Mode (daemon + indicator) and restored default GPU priority in nvrm610.conf.")
-                    : l10n.t("已完全关闭 NullMoth Game Mode（停止 daemon + indicator、恢复进程，并设置 NVMTL_GAME_GPU_PRIORITY=0 / NVMTL_GAME_LOWER_BACKGROUND=0）。",
-                             "Disabled NullMoth Game Mode (stopped daemon + indicator, restored processes, and set NVMTL_GAME_GPU_PRIORITY=0 / NVMTL_GAME_LOWER_BACKGROUND=0)."),
-                isError: false
+                    ? "已重新启用 NullMoth 游戏模式的后台服务和指示器，并恢复 nvrm610.conf 中的默认 GPU 优先级。"
+                    : "已关闭 NullMoth 游戏模式的后台服务和指示器，恢复进程优先级，并设置 NVMTL_GAME_GPU_PRIORITY=0 / NVMTL_GAME_LOWER_BACKGROUND=0。",
+                enabled
+                    ? "Enabled NullMoth Game Mode (daemon + indicator) and restored default GPU priority in nvrm610.conf."
+                    : "Disabled NullMoth Game Mode (stopped daemon + indicator, restored processes, and set NVMTL_GAME_GPU_PRIORITY=0 / NVMTL_GAME_LOWER_BACKGROUND=0)."
             )
         } catch let err as SystemCommandError where err == .cancelledByUser {
             gameModeStatus = await SystemAccess.readNullMothGameModeStatus()
-            showToast(l10n.t("已取消 NullMoth Game Mode 更改。", "Cancelled NullMoth Game Mode change."), isError: false)
+            showToast("已取消更改 NullMoth 游戏模式。", "Cancelled NullMoth Game Mode change.")
         } catch {
             gameModeStatus = await SystemAccess.readNullMothGameModeStatus()
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法更改 NullMoth 游戏模式", "Could not change NullMoth Game Mode")
         }
     }
 
@@ -744,15 +743,15 @@ final class AppViewModel {
             launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
             showToast(
                 launchAtLoginEnabled
-                    ? l10n.t("已启用登录 macOS 时自动启动 NVControl。", "Enabled Launch at Login.")
-                    : l10n.t("已关闭登录 macOS 时自动启动 NVControl。", "Disabled Launch at Login."),
-                isError: false
+                    ? "已启用登录 macOS 时自动启动 NVControl。"
+                    : "已关闭登录 macOS 时自动启动 NVControl。",
+                launchAtLoginEnabled ? "Enabled Launch at Login." : "Disabled Launch at Login."
             )
         } catch {
             launchAtLoginEnabled = (SMAppService.mainApp.status == .enabled)
             showToast(
-                l10n.t("启用登录时启动前，请先将 NVControl 安装到 /Applications（\(error.localizedDescription)）。",
-                       "Install NVControl to /Applications before enabling Launch at Login (\(error.localizedDescription))."),
+                "启用登录时启动前，请先将 NVControl 安装到 /Applications（\(error.localizedDescription)）。",
+                "Install NVControl to /Applications before enabling Launch at Login (\(error.localizedDescription)).",
                 isError: true
             )
         }
@@ -764,13 +763,12 @@ final class AppViewModel {
         do {
             try await SystemAccess.installBundleToApplications(bundlePath: Bundle.main.bundlePath)
             showToast(
-                l10n.t("已将 NVControl 安装到 /Applications/NVControl.app！", "Installed NVControl to /Applications/NVControl.app!"),
-                isError: false
+                "已将 NVControl 安装到 /Applications/NVControl.app！", "Installed NVControl to /Applications/NVControl.app!"
             )
         } catch let err as SystemCommandError where err == .cancelledByUser {
-            showToast(l10n.t("已取消安装到 /Applications。", "Cancelled installing to /Applications."), isError: false)
+            showToast("已取消安装到 /Applications。", "Cancelled installing to /Applications.")
         } catch {
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法将 NVControl 安装到 /Applications", "Could not install NVControl to /Applications")
         }
     }
 
@@ -793,11 +791,12 @@ final class AppViewModel {
             draftValues[desc.id] = savedValues[desc.id]
         }
         rebuildPlanCache()
-        showToast(l10n.t("已放弃未保存的更改。", "Discarded unsaved edits."), isError: false)
+        showToast("已放弃未保存的更改。", "Discarded unsaved edits.")
     }
 
     func applyPreset(_ preset: PerformancePreset) {
-        let pname = l10n.presetName(preset)
+        let zhName = L10n(lang: .zh).presetName(preset)
+        let enName = L10n(lang: .en).presetName(preset)
         if preset.id != "safe-stock", matchesPreset(preset) {
             // Clicking an already-active preset toggles it OFF cleanly back to default overrides.
             for id in preset.values.keys {
@@ -805,9 +804,8 @@ final class AppViewModel {
             }
             rebuildPlanCache()
             showToast(
-                l10n.t("已关闭配置“\(pname)”（恢复默认）。点击“应用”保存。",
-                       "Turned off preset \"\(pname)\" (reverted to defaults). Click Apply to save."),
-                isError: false
+                "已关闭配置“\(zhName)”（恢复默认）。点击“应用”保存。",
+                "Turned off preset \"\(enName)\" (reverted to defaults). Click Apply to save."
             )
             return
         }
@@ -817,8 +815,7 @@ final class AppViewModel {
         }
         rebuildPlanCache()
         showToast(
-            l10n.t("已选择配置“\(pname)”。点击“应用”保存。", "Staged preset \"\(pname)\". Click Apply to save."),
-            isError: false
+            "已选择配置“\(zhName)”。点击“应用”保存。", "Staged preset \"\(enName)\". Click Apply to save."
         )
     }
 
@@ -851,24 +848,21 @@ final class AppViewModel {
             await reloadConfigAndSystem()
             if plan.needsReboot {
                 showToast(
-                    l10n.t("已保存！请重启 macOS 以启用新的 boot-args。", "Saved! Reboot macOS to activate updated boot-args."),
-                    isError: false
+                    "已保存！请重启 macOS 以启用新的 boot-args。", "Saved! Reboot macOS to activate updated boot-args."
                 )
             } else if plan.needsRelogin {
                 showToast(
-                    l10n.t("已保存！请重新打开应用（WindowServer 相关项需重新登录）。", "Saved! Relaunch apps (or log out for WindowServer)."),
-                    isError: false
+                    "已保存！请重新打开应用（WindowServer 相关项需重新登录）。", "Saved! Relaunch apps (or log out for WindowServer)."
                 )
             } else {
                 showToast(
-                    l10n.t("已保存！重新打开应用即可使用新配置。", "Saved! Relaunch apps to use updated settings."),
-                    isError: false
+                    "已保存！重新打开应用即可使用新配置。", "Saved! Relaunch apps to use updated settings."
                 )
             }
         } catch let err as SystemCommandError where err == .cancelledByUser {
-            showToast(l10n.t("已取消授权 — 未写入任何更改。", "Authorization cancelled — no changes written."), isError: false)
+            showToast("已取消授权 — 未写入任何更改。", "Authorization cancelled — no changes written.")
         } catch {
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法保存配置", "Could not save the configuration")
         }
     }
 
@@ -878,11 +872,11 @@ final class AppViewModel {
         do {
             try await SystemAccess.clearShaderCaches()
             shaderCacheBytes = await Task.detached(priority: .utility) { SystemAccess.computeShaderCacheBytes() }.value
-            showToast(l10n.t("已清理着色器缓存。", "Cleared shader caches."), isError: false)
+            showToast("已清理着色器缓存。", "Cleared shader caches.")
         } catch let err as SystemCommandError where err == .cancelledByUser {
-            showToast(l10n.t("已取消清理着色器缓存。", "Cancelled clearing shader cache."), isError: false)
+            showToast("已取消清理着色器缓存。", "Cancelled clearing shader cache.")
         } catch {
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法清理着色器缓存", "Could not clear the shader caches")
         }
     }
 
@@ -894,13 +888,12 @@ final class AppViewModel {
             try await SystemAccess.runRollbackScript(at: script)
             await reloadConfigAndSystem()
             showToast(
-                l10n.t("已恢复备份“\(entry.name)”。如回滚了 Kext，请重启。", "Restored backup \"\(entry.name)\". Reboot if kext was rolled back."),
-                isError: false
+                "已恢复备份“\(entry.name)”。如回滚了 Kext，请重启。", "Restored backup \"\(entry.name)\". Reboot if kext was rolled back."
             )
         } catch let err as SystemCommandError where err == .cancelledByUser {
-            showToast(l10n.t("已取消回滚。", "Rollback cancelled."), isError: false)
+            showToast("已取消回滚。", "Rollback cancelled.")
         } catch {
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法恢复备份", "Could not restore the backup")
         }
     }
 
@@ -911,15 +904,15 @@ final class AppViewModel {
             panel.allowedContentTypes = [.json]
             panel.nameFieldStringValue = "nvcontrol-profile.json"
             panel.title = l10n.t("导出 NVControl 配置方案", "Export NVControl Profile")
+            panel.prompt = l10n.t("导出", "Export")
             if panel.runModal() == .OK, let url = panel.url {
                 try data.write(to: url, options: .atomic)
                 showToast(
-                    l10n.t("已将配置方案导出到 \(url.lastPathComponent)。", "Exported profile to \(url.lastPathComponent)."),
-                    isError: false
+                    "已将配置方案导出到 \(url.lastPathComponent)。", "Exported profile to \(url.lastPathComponent)."
                 )
             }
         } catch {
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法导出配置方案", "Could not export the profile")
         }
     }
 
@@ -929,6 +922,7 @@ final class AppViewModel {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.title = l10n.t("导入 NVControl 配置方案（.json）", "Import NVControl Profile (.json)")
+        panel.prompt = l10n.t("导入", "Import")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             let data = try Data(contentsOf: url)
@@ -936,15 +930,11 @@ final class AppViewModel {
             draftValues = imported
             rebuildPlanCache()
             showToast(
-                l10n.t("已载入 \(url.lastPathComponent) 的配置。请检查底部栏并点击“应用”保存。",
-                       "Staged profile from \(url.lastPathComponent). Review and click Apply to save."),
-                isError: false
+                "已载入 \(url.lastPathComponent) 的配置。请检查底部栏并点击“应用”保存。",
+                "Staged profile from \(url.lastPathComponent). Review and click Apply to save."
             )
         } catch {
-            showToast(
-                l10n.t("配置无效：\(error.localizedDescription)", "Invalid profile: \(error.localizedDescription)"),
-                isError: true
-            )
+            showError(error, "无法导入配置方案", "Could not import the profile")
         }
     }
 
@@ -963,15 +953,15 @@ final class AppViewModel {
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "nvcontrol-diagnostics.txt"
         panel.title = l10n.t("导出脱敏诊断报告", "Export Sanitized Diagnostics Report")
+        panel.prompt = l10n.t("导出", "Export")
         if panel.runModal() == .OK, let url = panel.url {
             do {
                 try report.write(to: url, atomically: true, encoding: .utf8)
                 showToast(
-                    l10n.t("已将脱敏诊断报告导出到 \(url.lastPathComponent)。", "Exported sanitized report to \(url.lastPathComponent)."),
-                    isError: false
+                    "已将脱敏诊断报告导出到 \(url.lastPathComponent)。", "Exported sanitized report to \(url.lastPathComponent)."
                 )
             } catch {
-                showToast(error.localizedDescription, isError: true)
+                showError(error, "无法导出诊断报告", "Could not export the diagnostics report")
             }
         }
     }
@@ -979,6 +969,7 @@ final class AppViewModel {
     func pickExecutableNameFromAppBundle() -> String? {
         let panel = NSOpenPanel()
         panel.title = l10n.t("选择应用（.app）", "Choose an Application (.app)")
+        panel.prompt = l10n.t("选择", "Choose")
         panel.allowedContentTypes = [.applicationBundle]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -1044,7 +1035,7 @@ final class AppViewModel {
             demoProcess = proc
             demoProcessMode = mode
         } catch {
-            showToast(error.localizedDescription, isError: true)
+            showError(error, "无法打开 GPU 基准测试", "Could not open the GPU benchmark")
         }
     }
 
@@ -1057,9 +1048,21 @@ final class AppViewModel {
         demoProcessMode = nil
     }
 
-    func showToast(_ message: String, isError: Bool) {
-        bannerMessage = message
+    func showToast(_ zh: String, _ en: String, isError: Bool = false) {
+        bannerText = (zh, en)
         bannerIsError = isError
+    }
+
+    func dismissToast() {
+        bannerText = nil
+    }
+
+    private func showError(_ error: Error, _ zh: String, _ en: String) {
+        showToast(
+            "\(zh)：\(L10n(lang: .zh).errorDetail(error))",
+            "\(en): \(error.localizedDescription)",
+            isError: true
+        )
     }
 }
 

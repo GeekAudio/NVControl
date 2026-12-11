@@ -235,7 +235,7 @@ struct MainWindowView: View {
                             .foregroundStyle(NVTheme.textPrimary)
                         Spacer()
                         Button {
-                            viewModel.bannerMessage = nil
+                            viewModel.dismissToast()
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.system(size: 10.5, weight: .semibold))

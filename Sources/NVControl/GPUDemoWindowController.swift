@@ -168,7 +168,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var metalView: InteractiveMetalView?
     private var hudOverlay: TelemetryOverlayView?
-    private var resultHostView: NSView?
+    private var resultHostView: NSHostingView<BenchmarkResultView>?
 
     private var statusLabel: NSTextField?
     private var hintLabel: NSTextField?
@@ -179,6 +179,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     private var timer: Timer?
 
     private var isChinese: Bool = true
+    private var l: L10n { L10n(lang: isChinese ? .zh : .en) }
     private var mode: GPUDemoMode = .dlssSplit
     private var rtEffectsEnabled: Bool = true
     private var manualSplit: Bool = false
@@ -285,8 +286,9 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         guard setupMetalPipeline() else {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = isChinese ? "无法初始化 GPU 基准测试" : "Unable to Initialize GPU Benchmark"
-            alert.informativeText = lastErrorMessage ?? (isChinese ? "未找到兼容的 Metal 设备。" : "No compatible Metal device was found.")
+            alert.messageText = l.t("无法初始化 GPU 基准测试", "Unable to Initialize GPU Benchmark")
+            alert.informativeText = lastErrorMessage ?? l.t("未找到兼容的 Metal 设备。", "No compatible Metal device was found.")
+            alert.addButton(withTitle: l.t("好", "OK"))
             alert.runModal()
             return
         }
@@ -304,8 +306,10 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     }
 
     func updateLanguage(isChinese: Bool) {
+        guard self.isChinese != isChinese else { return }
         self.isChinese = isChinese
         updateLocalizedChrome()
+        resultHostView?.rootView.isChinese = isChinese
     }
 
     /// Headless visual verification helper: renders 4 converged cinema cuts through the exact live
@@ -590,8 +594,11 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
     }
 
     private func updateLocalizedChrome() {
-        window?.title = "NVControl — Port Horizon RTX · NVIDIA DLSS 4 & Metal BVH Ray Tracing"
-        rtToggleButton?.title = "GGX RT + RTAO"
+        window?.title = l.t(
+            "NVControl · Port Horizon RTX · NVIDIA DLSS 4 与 Metal BVH 光线追踪",
+            "NVControl — Port Horizon RTX · NVIDIA DLSS 4 & Metal BVH Ray Tracing"
+        )
+        rtToggleButton?.title = l.t("光追反射与遮蔽", "GGX RT + RTAO")
 
         if benchmarkActive && !stressTestActive {
             benchButton?.title = isChinese ? "停止基准测试" : "Stop Benchmark"
@@ -606,7 +613,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
         }
 
         let labels: [String] = isChinese
-            ? ["分屏", "RT + DLSS 4", "原生 RT", "原生 360p"]
+            ? ["分屏", "光追 + DLSS 4", "原生光追", "原始 360p"]
             : ["Split", "RT + DLSS 4", "Native RT", "Raw 360p"]
         for (idx, text) in labels.enumerated() {
             modeSegment?.setLabel(text, forSegment: idx)
@@ -908,7 +915,7 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
                 bloomBlurVPSO = try dev.makeComputePipelineState(function: fV)
             }
         } catch {
-            lastErrorMessage = "Shader error: \(error.localizedDescription)"
+            lastErrorMessage = l.t("着色器编译出错：\(error.localizedDescription)", "Shader error: \(error.localizedDescription)")
             return false
         }
 
@@ -1260,10 +1267,10 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
             if benchmarkActive && mrays > benchmarkPeakMrays {
                 benchmarkPeakMrays = mrays
             }
-            let resTag: String = isNativeMode ? "1440×810 Native" : "640×360 → 1440×810 (2.25×)"
+            let resTag = isNativeMode ? l.t("原生 1440×810", "1440×810 Native") : "640×360 → 1440×810 (2.25×)"
             let dlssTag: String = isNativeMode
-                ? (isChinese ? "DLSS 关闭" : "DLSS Off")
-                : scalerClassName
+                ? l.t("DLSS 关闭", "DLSS Off")
+                : l.scalerLabel(scalerClassName)
             let benchCountdown: String
             if benchmarkActive && stressTestActive {
                 let stabTxt: String
@@ -1272,14 +1279,22 @@ final class GPUDemoWindowController: NSObject, NSWindowDelegate {
                 } else {
                     stabTxt = ""
                 }
-                benchCountdown = "  ·  STRESS \(min(stressLoopIndex + 1, Self.stressTargetLoops))/\(Self.stressTargetLoops)\(stabTxt)"
+                let progress = "\(min(stressLoopIndex + 1, Self.stressTargetLoops))/\(Self.stressTargetLoops)\(stabTxt)"
+                benchCountdown = l.t("  ·  压力测试 \(progress)", "  ·  STRESS \(progress)")
             } else if benchmarkActive {
-                let cutTag = lastCameraCut >= 0 ? " Cut \(lastCameraCut + 1)/4" : ""
-                benchCountdown = String(format: "  ·  BENCH %.1fs%@", max(0, Self.benchmarkDurationSec - (now - benchmarkStartTime)), cutTag)
+                let cut = lastCameraCut + 1
+                let cutTag = cut > 0 ? l.t(" · 镜头 \(cut)/4", " Cut \(cut)/4") : ""
+                benchCountdown = String(
+                    format: l.t("  ·  基准测试剩余 %.1f 秒%@", "  ·  BENCH %.1fs%@"),
+                    max(0, Self.benchmarkDurationSec - (now - benchmarkStartTime)), cutTag
+                )
             } else {
                 benchCountdown = ""
             }
-            statusLabel?.stringValue = String(format: "%@  ·  BVH RT %.1f MRays/s  ·  %.0f FPS  ·  %@%@", dlssTag, mrays, fps, resTag, benchCountdown)
+            statusLabel?.stringValue = String(
+                format: l.t("%@  ·  BVH 光追 %.1f MRays/s  ·  %.0f FPS  ·  %@%@", "%@  ·  BVH RT %.1f MRays/s  ·  %.0f FPS  ·  %@%@"),
+                dlssTag, mrays, fps, resTag, benchCountdown
+            )
             hudOverlay?.update(fps: fps, frameMs: avgMs, mrays: mrays, backend: dlssTag, detail: resTag)
             fpsFrames = 0
             raysAccum = 0

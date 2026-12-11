@@ -87,7 +87,7 @@ struct DashboardView: View {
                     }
 
                     if viewModel.gpuInfo.supportsRaytracing {
-                        StatusPill(text: l.t("Ray Tracing BVH", "BVH Ray Tracing"), tone: .neutral, icon: "rays")
+                        StatusPill(text: l.t("BVH 光线追踪", "BVH Ray Tracing"), tone: .neutral, icon: "rays")
                     }
 
                     Spacer(minLength: 4)
@@ -109,7 +109,7 @@ struct DashboardView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "sparkles")
                                 .font(.system(size: 11, weight: .semibold))
-                            Text(l.t("Test DLSS 4", "Test DLSS 4"))
+                            Text(l.testDLSS)
                                 .font(.system(size: 12, weight: .semibold))
                         }
                         .foregroundStyle(NVTheme.accent)
@@ -129,7 +129,7 @@ struct DashboardView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "rays")
                                 .font(.system(size: 11, weight: .medium))
-                            Text(l.t("Test Ray Tracing", "Test Ray Tracing"))
+                            Text(l.testRayTracing)
                                 .font(.system(size: 12, weight: .medium))
                         }
                         .foregroundStyle(NVTheme.textPrimary)
@@ -195,8 +195,7 @@ struct DashboardView: View {
                     NSPasteboard.general.setString(cmd, forType: .string)
                     showDlssSetupPopover = false
                     viewModel.showToast(
-                        l.t("已复制 DLSS 4 安装命令：\(cmd)", "Copied DLSS 4 install command: \(cmd)"),
-                        isError: false
+                        "已复制 DLSS 4 安装命令：\(cmd)", "Copied DLSS 4 install command: \(cmd)"
                     )
                 } label: {
                     Text(l.t("复制", "Copy"))
@@ -271,10 +270,11 @@ struct DashboardView: View {
                 let util = Double(viewModel.smi.gpuUtilPct ?? 0)
                 let utilSub: String = {
                     if let clk = viewModel.smi.graphicsClockMHz {
-                        return "\(clk) MHz · Mem \(viewModel.smi.memoryUtilPct ?? 0)%"
+                        let mem = viewModel.smi.memoryUtilPct ?? 0
+                        return l.t("\(clk) MHz · 显存 \(mem)%", "\(clk) MHz · Mem \(mem)%")
                     }
                     if let mem = viewModel.smi.memoryUtilPct {
-                        return "Mem \(mem)%"
+                        return l.t("显存 \(mem)%", "Mem \(mem)%")
                     }
                     return l.t("使用率", "Utilization")
                 }()
@@ -317,7 +317,7 @@ struct DashboardView: View {
                             StatusPill(text: statusLabel, tone: .neutral)
                         } else {
                             ForEach(reasons.prefix(2)) { r in
-                                StatusPill(text: r.label, tone: r.isWarning ? .warning : .neutral)
+                                StatusPill(text: l.throttleLabel(r), tone: r.isWarning ? .warning : .neutral)
                             }
                         }
                     }
@@ -365,7 +365,7 @@ struct DashboardView: View {
                                 ("temp", l.t("温度", "Temp")),
                                 ("power", l.t("功耗", "Power")),
                                 ("util", "GPU %"),
-                                ("wired", "Wired")
+                                ("wired", l.t("锁定内存", "Wired"))
                             ],
                             selection: Binding(
                                 get: { viewModel.selectedChart.rawValue },
@@ -405,7 +405,7 @@ struct DashboardView: View {
 
                     let wiredCap = max(viewModel.kernel.capWiredMiB, 1024)
                     CapacityMeterBar(
-                        title: l.t("NVRM Wired 内存（白线 = 峰值）", "NVRM Wired RAM (white = peak)"),
+                        title: l.t("NVRM 锁定内存（白线为峰值）", "NVRM Wired RAM (white = peak)"),
                         valueLabel: String(format: "%.0f / %.0f MiB", viewModel.kernel.wiredMiB, wiredCap),
                         fraction: viewModel.kernel.wiredMiB / wiredCap,
                         peakFraction: viewModel.kernel.peakWiredMiB / wiredCap,
@@ -416,17 +416,17 @@ struct DashboardView: View {
 
                     HStack(spacing: 8) {
                         healthBadge(
-                            title: l.t("平均 Flip 延迟", "Avg Flip"),
+                            title: l.t("平均翻转延迟", "Avg Flip"),
                             value: String(format: "%.0f µs", viewModel.kernel.avgFlipUs),
                             warning: viewModel.kernel.avgFlipUs >= 2000
                         )
                         healthBadge(
-                            title: l.t("GPU Timeouts", "Timeouts"),
+                            title: l.t("GPU 超时", "Timeouts"),
                             value: "\(viewModel.kernel.surfaceGpuTimeouts)",
                             warning: viewModel.kernel.surfaceGpuTimeouts > 0
                         )
                         healthBadge(
-                            title: "Swap",
+                            title: l.t("交换空间", "Swap"),
                             value: String(format: "%.0f M", viewModel.kernel.swapUsedMB),
                             warning: viewModel.kernel.swapUsedMB >= 128
                         )
@@ -571,7 +571,7 @@ private struct DashboardHealthBadge: View {
         let refused = viewModel.kernel.refusedWiredAllocs
         let healthy = refused == 0 && (timeouts < 20 || timeoutRatePct < 0.05)
         let healthTooltip = l.t(
-            "Surface GPU 超时：\(timeouts) / \(viewModel.kernel.surfaceGpuWaits) 次等待（\(String(format: "%.4f", timeoutRatePct))%）· 拒绝 Wired 内存：\(refused)",
+            "表面 GPU 超时：\(timeouts) / \(viewModel.kernel.surfaceGpuWaits) 次等待（\(String(format: "%.4f", timeoutRatePct))%）· 锁定内存分配失败：\(refused)",
             "Surface GPU Timeouts: \(timeouts) / \(viewModel.kernel.surfaceGpuWaits) waits (\(String(format: "%.4f", timeoutRatePct))%) · Refused Wired RAM: \(refused)"
         )
         let telemetryLabel: String = {

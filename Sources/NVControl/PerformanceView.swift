@@ -70,7 +70,7 @@ struct PerformanceView: View {
                 }
 
                 if !dlssRtSettings.isEmpty {
-                    ProGroupCard(title: l.t("DLSS / MetalFX & Ray Tracing", "DLSS / MetalFX & Ray Tracing"), icon: "sparkles") {
+                    ProGroupCard(title: l.t("DLSS / MetalFX 与光线追踪", "DLSS / MetalFX & Ray Tracing"), icon: "sparkles") {
                         VStack(spacing: 0) {
                             dlssRtLiveTestBanner
                             Rectangle().fill(NVTheme.hairline).frame(height: 1)
@@ -86,7 +86,7 @@ struct PerformanceView: View {
                 }
 
                 if !pipelineSettings.isEmpty {
-                    ProGroupCard(title: l.t("Pipeline Metal, Hazard & Compute GDQ", "Metal Pipeline, Hazard & Compute GDQ"), icon: "cpu") {
+                    ProGroupCard(title: l.t("Metal 管线、资源依赖跟踪与 GDQ 计算", "Metal Pipeline, Hazard & Compute GDQ"), icon: "cpu") {
                         settingsList(pipelineSettings)
                     }
                 }
@@ -209,7 +209,7 @@ struct PerformanceView: View {
                         }
                         if let iopFlip = lc.iopFlip {
                             liveSysctlRow(
-                                title: l.t("Zero-Copy Scanout Flip (debug.nvaccel_iop_flip)", "Zero-Copy Scanout Flip (debug.nvaccel_iop_flip)"),
+                                title: l.t("零拷贝扫描输出（debug.nvaccel_iop_flip）", "Zero-Copy Scanout Flip (debug.nvaccel_iop_flip)"),
                                 subtitle: l.t("开启（1）= 直接从 VRAM 扫描输出，速度更快；关闭（0）= 立即切换到 copy-path，可在不重启的情况下测试 Turing / Small-BAR 闪烁。", "On (1) = fast direct VRAM scanout; Off (0) = instant copy-path fallback to test Turing / Small-BAR flicker without rebooting."),
                                 isOn: iopFlip != 0,
                                 sysctlName: "debug.nvaccel_iop_flip"
@@ -218,7 +218,7 @@ struct PerformanceView: View {
                         }
                         if let flip = lc.flipInterval {
                             liveSysctlRow(
-                                title: l.t("Zero-Copy Flip VSync (debug.nvrmfb_flip_interval)", "Zero-Copy Flip VSync (debug.nvrmfb_flip_interval)"),
+                                title: l.t("零拷贝翻转垂直同步（debug.nvrmfb_flip_interval）", "Zero-Copy Flip VSync (debug.nvrmfb_flip_interval)"),
                                 subtitle: l.t("开启（1）= 按 VSync 同步桌面；关闭（0）= 立即翻转，降低延迟。", "On (1) = VSync-paced desktop; Off (0) = immediate low-latency flip."),
                                 isOn: flip != 0,
                                 sysctlName: "debug.nvrmfb_flip_interval"
@@ -227,7 +227,7 @@ struct PerformanceView: View {
                         }
                         if let asyncFlip = lc.iopAsync {
                             liveSysctlRow(
-                                title: l.t("Async Compositor Present (debug.nvaccel_iop_async)", "Async Compositor Present (debug.nvaccel_iop_async)"),
+                                title: l.t("合成器异步提交帧（debug.nvaccel_iop_async）", "Async Compositor Present (debug.nvaccel_iop_async)"),
                                 subtitle: l.t("开启（1）= WindowServer 异步提交帧，更流畅；关闭（0）= 使用旧版同步翻转。", "On (1) = asynchronous Apple-style swap; Off (0) = legacy synchronous flip."),
                                 isOn: asyncFlip != 0,
                                 sysctlName: "debug.nvaccel_iop_async"
@@ -238,7 +238,7 @@ struct PerformanceView: View {
                         }
                         if let sg = lc.surfaceGpuOn {
                             liveSysctlRow(
-                                title: l.t("Surface GPU Tracking (debug.nvaccel_surface_gpu_on)", "Surface GPU Tracking (debug.nvaccel_surface_gpu_on)"),
+                                title: l.t("跟踪 IOSurface 的 GPU 完成状态（debug.nvaccel_surface_gpu_on）", "Surface GPU Tracking (debug.nvaccel_surface_gpu_on)"),
                                 subtitle: l.t("开启（1）= 使用 GPU 标记同步 IOSurface，减少拖动/缩放窗口时的卡顿。", "On (1) = GPU-tracked IOSurface completion for smoother window compositing."),
                                 isOn: sg != 0,
                                 sysctlName: "debug.nvaccel_surface_gpu_on"
@@ -492,9 +492,9 @@ struct PerformanceView: View {
                     key: "NVKZINK_PRESENT",
                     options: [
                         (nil, l.t("默认（auto）", "Default (auto)")),
-                        ("native", "native"),
-                        ("gpu", "gpu"),
-                        ("cpu", "cpu")
+                        ("native", l.t("原生（native）", "native")),
+                        ("gpu", l.t("GPU 路径（gpu）", "gpu")),
+                        ("cpu", l.t("CPU 路径（cpu）", "cpu"))
                     ]
                 )
                 Rectangle().fill(NVTheme.hairline).frame(height: 1).padding(.leading, 16)
@@ -651,7 +651,7 @@ struct PerformanceView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "sparkles")
                             .font(.system(size: 11, weight: .semibold))
-                        Text(l.t("Test DLSS 4", "Test DLSS 4"))
+                        Text(l.testDLSS)
                             .font(.system(size: 12, weight: .semibold))
                     }
                     .foregroundStyle(NVTheme.accent)
@@ -671,7 +671,7 @@ struct PerformanceView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "rays")
                             .font(.system(size: 11, weight: .medium))
-                        Text(l.t("Test Ray Tracing", "Test Ray Tracing"))
+                        Text(l.testRayTracing)
                             .font(.system(size: 12, weight: .medium))
                     }
                     .foregroundStyle(NVTheme.textPrimary)
@@ -717,7 +717,7 @@ private struct LivePrezeroSysctlRow: View {
         HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 7) {
-                    Text(l.t("Pool Pre-Zero VRAM (debug.nvrmfb_vram_prezero)", "VRAM Pre-Zero Pool (debug.nvrmfb_vram_prezero)"))
+                    Text(l.t("预清零显存池（debug.nvrmfb_vram_prezero）", "VRAM Pre-Zero Pool (debug.nvrmfb_vram_prezero)"))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(NVTheme.textPrimary)
                     StatusPill(text: l.t("立即生效", "Instant"), tone: .positive)

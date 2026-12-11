@@ -5,6 +5,17 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
     case zh = "zh"
     case en = "en"
 
+    static let preferenceKey = "NVControl.language"
+
+    static var preferred: Self {
+        if let saved = UserDefaults.standard.string(forKey: preferenceKey),
+           let language = Self(rawValue: saved) {
+            return language
+        }
+        let systemLanguage = Locale.preferredLanguages.first?.lowercased() ?? ""
+        return systemLanguage.hasPrefix("en") ? .en : .zh
+    }
+
     var id: String { rawValue }
     var shortLabel: String { self == .zh ? "中文" : "EN" }
     var displayName: String { self == .zh ? "简体中文" : "English" }
@@ -17,6 +28,34 @@ struct L10n: Sendable {
 
     func t(_ zh: String, _ en: String) -> String {
         isZH ? zh : en
+    }
+
+    var testDLSS: String { t("测试 DLSS 4", "Test DLSS 4") }
+    var testRayTracing: String { t("测试光线追踪", "Test Ray Tracing") }
+
+    func throttleLabel(_ reason: ThrottleReason) -> String {
+        guard isZH else { return reason.label }
+        switch reason.label {
+        case "GPU Idle": return "GPU 空闲"
+        case "App Clocks": return "应用锁频"
+        case "SW Power Cap": return "软件功耗限制"
+        case "HW Slowdown": return "硬件降频"
+        case "Sync Boost": return "同步升频"
+        case "SW Thermal": return "软件温控"
+        case "HW Thermal": return "硬件温控"
+        case "HW Power Brake": return "硬件功耗保护"
+        case "Display Clock": return "显示时钟限制"
+        default: return reason.label
+        }
+    }
+
+    func scalerLabel(_ name: String) -> String {
+        switch name {
+        case "Native RT": return t("原生光线追踪", name)
+        case "Unavailable": return t("升采样器不可用", name)
+        case "Unsupported": return t("不支持升采样", name)
+        default: return name
+        }
     }
 
     func tabTitle(_ tab: SidebarTab) -> String {
@@ -286,6 +325,7 @@ struct L10n: Sendable {
     func optionLabel(_ d: SettingDescriptor, _ opt: EnumOption) -> String {
         guard isZH else { return opt.label }
         switch (d.id, opt.value) {
+        case ("bpc", _): return "每通道 \(opt.value) 位"
         case ("range", "1"): return "完整（0–255）"
         case ("range", "2"): return "有限（16–235）"
         case ("local-map-sysmem", "1"): return "系统内存（安全）"
@@ -298,6 +338,10 @@ struct L10n: Sendable {
         case ("gpu-boost", "apps"): return "仅应用（推荐）"
         case ("gpu-boost", "1"): return "突发（Burst）"
         case ("gpu-boost", "hold"): return "保持最高频率（Hold）"
+        case ("dlss-preset", "5"): return "预设 E（CNN）"
+        case ("dlss-preset", "6"): return "预设 F（CNN）"
+        case ("dlss-preset", "10"): return "预设 J（Transformer）"
+        case ("dlss-preset", "11"): return "预设 K（Transformer）"
         case ("nvconv-tf32", "0"): return "严格 FP32（默认）"
         case ("nvconv-tf32", "1"): return "TF32 高精度（1）"
         case ("nvconv-tf32", "2"): return "TF32 均衡（2）"
@@ -321,8 +365,61 @@ struct L10n: Sendable {
         case "EDID Preferred": return "显示器 EDID 首选"
         case "Burst": return "突发（Burst）"
         case "Auto (On if installed)": return "自动（已安装 NGX 时开启）"
+        case "Auto (On if Game Mode installed)": return "自动（已安装游戏模式时开启）"
+        case "Auto (v3.4+)": return "自动（v3.4+）"
+        case "VBIOS Default": return "VBIOS 默认"
+        case "Strict FP32 (0)": return "严格 FP32（0）"
         case "Firmware Default": return "BIOS/固件默认"
         default: return d.defaultDescription
         }
+    }
+
+    func settingUnit(_ unit: String) -> String {
+        guard isZH else { return unit }
+        switch unit {
+        case "mask": return "位掩码"
+        case "threads": return "线程"
+        case "frames": return "帧"
+        default: return unit
+        }
+    }
+
+    func errorDetail(_ error: Error) -> String {
+        guard isZH else { return error.localizedDescription }
+        guard let validation = error as? ConfigValidationError else {
+            return error.localizedDescription
+        }
+
+        let setting: String
+        let detail: String
+        switch validation {
+        case let .unsafeCharacter(name):
+            setting = name
+            detail = "包含不允许使用的字符"
+        case let .invalidValue(name, reason):
+            setting = name
+            switch reason {
+            case "Expected on, off, or default": detail = "应为开启、关闭或默认"
+            case "FPS limit must be 0 or 10–1000": detail = "帧率上限须为 0 或 10–1000"
+            case "Empty FPS rule list": detail = "帧率规则列表为空"
+            case "Expected App=FPS format": detail = "应使用 App=FPS（应用名=帧率）格式"
+            case "GPU index must be 0–7": detail = "GPU 编号须为 0–7"
+            case "Expected App=Index format": detail = "应使用 App=Index（应用名=GPU 编号）格式"
+            case _ where reason.hasPrefix("Allowed values: "):
+                detail = "可用值：\(reason.dropFirst("Allowed values: ".count))"
+            case _ where reason.hasPrefix("Invalid entry "):
+                detail = "无效条目：\(reason.dropFirst("Invalid entry ".count))"
+            default:
+                if let descriptor = DriverCatalog.all.first(where: { $0.title == name }),
+                   case let .integer(min, max, _, _) = descriptor.kind {
+                    detail = "须在 \(min) 至 \(max) 之间"
+                } else {
+                    detail = reason
+                }
+            }
+        }
+
+        let title = DriverCatalog.all.first { $0.title == setting }.map(settingTitle) ?? setting
+        return "\(title)：\(detail)"
     }
 }
