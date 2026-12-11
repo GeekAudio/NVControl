@@ -122,7 +122,7 @@ public enum S3KextInstaller {
 
             let shaAsset = assets.first { asset in
                 let name = asset.name.lowercased()
-                return name.hasSuffix(".sha256sums") || name.hasSuffix(".sha256")
+                return name == "sha256sums" || name.hasSuffix(".sha256sums") || name.hasSuffix(".sha256")
             }
             let shaURL: URL? = shaAsset.flatMap { URL(string: $0.browser_download_url) }.flatMap {
                 isTrustedGitHubURL($0) ? $0 : nil

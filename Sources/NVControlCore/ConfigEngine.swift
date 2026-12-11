@@ -354,7 +354,14 @@ public enum ConfigEngine {
             let value: String?
             switch desc.storage {
             case .bootArg:
-                value = bootArgGet(from: bootArgs, key: desc.key)
+                if desc.id == "nvrm-s3-fix" {
+                    let primary = bootArgGet(from: bootArgs, key: desc.key)
+                    let legacy = bootArgGet(from: bootArgs, key: "nvrmloqs3")
+                    let raw = primary ?? legacy
+                    value = (raw == "1") ? "1" : (raw != nil ? raw : nil)
+                } else {
+                    value = bootArgGet(from: bootArgs, key: desc.key)
+                }
             case .bootArgFlag:
                 value = bootArgFlagGet(from: bootArgs, key: desc.key)
             case .confUserBlock:
@@ -390,6 +397,9 @@ public enum ConfigEngine {
             if desc.storage == .bootArgFlag, normalized == "0" {
                 normalized = nil
             }
+            if desc.storage == .bootArg, case .toggle = desc.kind, normalized == "0" {
+                normalized = nil
+            }
             let oldVal = currentValues[desc.id]
             if normalized == oldVal { continue }
 
@@ -397,6 +407,9 @@ public enum ConfigEngine {
             switch desc.storage {
             case .bootArg:
                 nextBootArgs = bootArgSet(in: nextBootArgs, key: desc.key, value: normalized)
+                if desc.id == "nvrm-s3-fix" {
+                    nextBootArgs = bootArgSet(in: nextBootArgs, key: "nvrmloqs3", value: nil)
+                }
                 bootArgsDirty = true
             case .bootArgFlag:
                 nextBootArgs = bootArgFlagSet(in: nextBootArgs, key: desc.key, enabled: normalized == "1")

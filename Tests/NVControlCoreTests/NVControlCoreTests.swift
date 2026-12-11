@@ -745,7 +745,8 @@ final class NVControlCoreTests: XCTestCase {
             "draft": false,
             "prerelease": false,
             "assets": [
-              {"name": "S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.3.0-v3.0.5/S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip"}
+              {"name": "S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.3.0-v3.0.5/S3-eDP-Wake-Fix-0.3.0-v3.0.5.zip"},
+              {"name": "SHA256SUMS", "browser_download_url": "https://github.com/xnpty/S3-eDP-Wake-Fix/releases/download/v0.3.0-v3.0.5/SHA256SUMS"}
             ]
           },
           {
@@ -767,7 +768,7 @@ final class NVControlCoreTests: XCTestCase {
 
         let v305 = try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "v3.0.5")
         XCTAssertEqual(v305.tagName, "v0.3.0-v3.0.5")
-        XCTAssertNil(v305.sha256SumsURL)
+        XCTAssertNotNil(v305.sha256SumsURL)
 
         XCTAssertThrowsError(try S3KextInstaller.selectReleaseAsset(releasesData: data, driverVersion: "3.9")) { err in
             XCTAssertEqual(err as? S3KextInstallError, .unsupportedDriverVersion("3.9"))
@@ -819,5 +820,47 @@ final class NVControlCoreTests: XCTestCase {
         let z = LiveZinkControls(asyncPresent: "0", skipFlushEvery: "1", glthread: "1")
         XCTAssertEqual(z.envLines, ["NVKZINK_ASYNC_PRESENT=0", "NVKZINK_SKIP_FLUSH_EVERY=1", "NVKZINK_GLTHREAD=1"])
         XCTAssertTrue(LiveZinkControls().envLines.isEmpty)
+    }
+
+    func testAllBootArgTogglesAddWhenOnAndRemoveCleanlyWhenOff() throws {
+        let base = "keepsyms=1 alcid=11 -lilubetaall nvfb=1 nvaccel=1"
+        let bootArgToggles = DriverCatalog.all.filter { desc in
+            guard case .toggle = desc.kind else { return false }
+            return desc.storage == .bootArg || desc.storage == .bootArgFlag
+        }
+        XCTAssertGreaterThanOrEqual(bootArgToggles.count, 13)
+
+        var enableAll: [String: String?] = [:]
+        var disableAllZero: [String: String?] = [:]
+        var disableAllNil: [String: String?] = [:]
+        for desc in bootArgToggles {
+            enableAll.updateValue("1", forKey: desc.id)
+            disableAllZero.updateValue("0", forKey: desc.id)
+            disableAllNil.updateValue(nil, forKey: desc.id)
+        }
+
+        let onPlan = try ConfigEngine.buildPlan(desiredValues: enableAll, currentConfText: "", currentBootArgs: base)
+        let onArgs = try XCTUnwrap(onPlan.newBootArgs)
+        for desc in bootArgToggles {
+            if desc.storage == .bootArgFlag {
+                XCTAssertEqual(ConfigEngine.bootArgFlagGet(from: onArgs, key: desc.key), "1", desc.id)
+            } else {
+                XCTAssertEqual(ConfigEngine.bootArgGet(from: onArgs, key: desc.key), "1", desc.id)
+            }
+        }
+
+        // Turning off via "0" or nil must completely remove every opt-in boot-arg (no leftover key=0).
+        for offMap in [disableAllZero, disableAllNil] {
+            let offPlan = try ConfigEngine.buildPlan(desiredValues: offMap, currentConfText: "", currentBootArgs: onArgs)
+            let offArgs = try XCTUnwrap(offPlan.newBootArgs)
+            XCTAssertEqual(offArgs, base)
+        }
+
+        // Legacy nvrmloqs3=1 must read as ON and be cleanly removed when toggled OFF.
+        let legacyLine = "\(base) nvrmloqs3=1"
+        let legacyVals = ConfigEngine.readAllValues(confText: "", bootArgs: legacyLine)
+        XCTAssertEqual(legacyVals["nvrm-s3-fix"], "1")
+        let legacyOffPlan = try ConfigEngine.buildPlan(desiredValues: ["nvrm-s3-fix": nil], currentConfText: "", currentBootArgs: legacyLine)
+        XCTAssertEqual(legacyOffPlan.newBootArgs, base)
     }
 }

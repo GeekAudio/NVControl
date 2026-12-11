@@ -321,17 +321,30 @@ struct ProSettingRow: View {
     private var controlView: some View {
         switch descriptor.kind {
         case .toggle:
-            ProPillSelector(
-                options: [
-                    ("__default__", l.t("Mặc định", "Auto")),
-                    ("0", l.t("Tắt", "Off")),
-                    ("1", l.t("Bật", "On"))
-                ],
-                selection: Binding(
-                    get: { currentValue ?? "__default__" },
-                    set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
+            if descriptor.storage == .bootArg || descriptor.storage == .bootArgFlag {
+                ProPillSelector(
+                    options: [
+                        ("__off__", l.t("Tắt", "Off")),
+                        ("1", l.t("Bật", "On"))
+                    ],
+                    selection: Binding(
+                        get: { currentValue == "1" ? "1" : "__off__" },
+                        set: { viewModel.setValue($0 == "1" ? "1" : nil, for: descriptor.id) }
+                    )
                 )
-            )
+            } else {
+                ProPillSelector(
+                    options: [
+                        ("__default__", l.t("Mặc định", "Auto")),
+                        ("0", l.t("Tắt", "Off")),
+                        ("1", l.t("Bật", "On"))
+                    ],
+                    selection: Binding(
+                        get: { currentValue ?? "__default__" },
+                        set: { viewModel.setValue($0 == "__default__" ? nil : $0, for: descriptor.id) }
+                    )
+                )
+            }
 
         case let .choice(options):
             if options.count <= 3 {

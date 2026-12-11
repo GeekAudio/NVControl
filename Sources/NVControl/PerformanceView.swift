@@ -359,9 +359,9 @@ struct PerformanceView: View {
 
     private var s3SleepControlCard: some View {
         let s3 = viewModel.s3Status
-        let s3FixDraftOn = viewModel.draftValues["nvrm-s3-fix"] == "1"
-        let s3FixChanged = viewModel.savedValues["nvrm-s3-fix"] != viewModel.draftValues["nvrm-s3-fix"]
-        let nopmConflict = (viewModel.draftValues["nvrm-nopm"] == "1") || s3.nopmBootArgActive
+        let s3FixDraftOn = viewModel.value(for: "nvrm-s3-fix") == "1"
+        let s3FixChanged = (viewModel.savedValues["nvrm-s3-fix"] == "1") != s3FixDraftOn
+        let nopmConflict = viewModel.value(for: "nvrm-nopm") == "1"
 
         let profileLabel: String = switch s3.profileKind {
         case .laptopMux:

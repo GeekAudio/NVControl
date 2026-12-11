@@ -799,7 +799,7 @@ final class AppViewModel {
         savedValues = ConfigEngine.readAllValues(confText: rawConfText, bootArgs: rawBootArgs)
         draftValues = [:]
         for desc in DriverCatalog.all {
-            draftValues[desc.id] = savedValues[desc.id]
+            draftValues.updateValue(savedValues[desc.id], forKey: desc.id)
         }
         rebuildPlanCache()
 
@@ -888,13 +888,13 @@ final class AppViewModel {
     }
 
     func setValue(_ newValue: String?, for id: String) {
-        draftValues[id] = newValue
+        draftValues.updateValue(newValue, forKey: id)
         rebuildPlanCache()
     }
 
     func discardChanges() {
         for desc in DriverCatalog.all {
-            draftValues[desc.id] = savedValues[desc.id]
+            draftValues.updateValue(savedValues[desc.id], forKey: desc.id)
         }
         rebuildPlanCache()
         showToast(l10n.t("Đã hủy các thay đổi chưa lưu.", "Discarded unsaved edits."), isError: false)
@@ -905,7 +905,7 @@ final class AppViewModel {
         if preset.id != "safe-stock", matchesPreset(preset) {
             // Clicking an already-active preset toggles it OFF cleanly back to default overrides.
             for id in preset.values.keys {
-                draftValues[id] = nil
+                draftValues.updateValue(nil, forKey: id)
             }
             rebuildPlanCache()
             showToast(
@@ -917,7 +917,7 @@ final class AppViewModel {
         }
 
         for (id, val) in preset.values {
-            draftValues[id] = val
+            draftValues.updateValue(val, forKey: id)
         }
         rebuildPlanCache()
         showToast(
