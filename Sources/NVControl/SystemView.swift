@@ -89,7 +89,7 @@ struct SystemView: View {
                         Text(l.t("登录时自动启动", "Launch at Login"))
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(NVTheme.textPrimary)
-                        Text(l.t("登录 macOS 后自动在菜单栏启动 NVControl（SMAppService）。", "Automatically start NVControl in the menu bar at macOS login."))
+                        Text(l.t("登录 macOS 时仅在菜单栏运行 NVControl，不打开主窗口。", "Start NVControl in the menu bar at login without opening the main window."))
                             .font(.system(size: 11.5))
                             .foregroundStyle(NVTheme.textSecondary)
                     }
