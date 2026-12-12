@@ -44,7 +44,7 @@
 
 ### 安装
 
-1. 从 [Releases](https://github.com/GeekAudio/NVControl/releases/latest) 下载 `NVControl-v2.0.3-macos-x86_64.dmg`。
+1. 从 [Releases](https://github.com/GeekAudio/NVControl/releases/latest) 下载 `NVControl-v2.0.4-macos-x86_64.dmg`。
 2. 打开 DMG，将 **NVControl** 拖入 **Applications**。
 3. 启动后可在侧边栏切换“中文 / EN”；建议先在“系统”页确认驱动、Kext 与备份状态。
 
@@ -181,7 +181,7 @@ bash scripts/build_dmg.sh
 
 ## Quick Install
 
-Download [`NVControl-v2.0.3-macos-x86_64.dmg`](https://github.com/GeekAudio/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**. A ZIP archive is available on the same release page.
+Download [`NVControl-v2.0.4-macos-x86_64.dmg`](https://github.com/GeekAudio/NVControl/releases/latest), open it, and drag **NVControl** into **Applications**. A ZIP archive is available on the same release page.
 
 ---
 
