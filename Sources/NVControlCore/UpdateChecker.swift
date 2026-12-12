@@ -103,7 +103,7 @@ public enum UpdateCheckerError: Error, LocalizedError, Sendable {
 
 public enum UpdateChecker {
     public static let defaultRepo = "GeekAudio/NVControl"
-    public static let fallbackVersionString = "2.0.4"
+    public static let fallbackVersionString = "2.0.5"
 
     public static func currentBundleVersion(bundle: Bundle = .main) -> AppVersion {
         if let short = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
