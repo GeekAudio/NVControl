@@ -90,30 +90,30 @@ struct VTDGroupRow: View {
     }
 }
 
-struct StutterTroubleshootingRows: View {
+struct StutterTroubleshootingCard: View {
     let viewModel: AppViewModel
     private var l: L10n { viewModel.l10n }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(l.t("Khắc phục giật hình", "Stutter troubleshooting"))
-                .font(.system(size: 13, weight: .semibold))
-            Text(l.t("Chỉ đổi một mục mỗi lần. Bấm Áp dụng rồi đăng xuất và đăng nhập lại.",
-                     "Change one option at a time. Apply, then log out and back in."))
-                .foregroundStyle(NVTheme.textSecondary)
-            if let driver = viewModel.driver {
-                let proposed = viewModel.currentPlan?.newConfText ?? viewModel.rawConfText
-                ForEach(DriverCatalog.stutterControls) { descriptor in
-                    Rectangle().fill(NVTheme.hairline).frame(height: 1)
-                    row(descriptor, driver: driver, proposed: proposed)
-                }
-            } else {
-                Text(l.t("Đang đọc cấu hình trình điều khiển", "Reading driver settings"))
+        ProGroupCard(title: l.t("Khắc phục giật hình", "Stutter troubleshooting"), icon: "waveform.path") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(l.t("Chỉ đổi một mục mỗi lần. Bấm Áp dụng rồi đăng xuất và đăng nhập lại.",
+                         "Change one option at a time. Apply, then log out and back in."))
                     .foregroundStyle(NVTheme.textSecondary)
+                if let driver = viewModel.driver {
+                    let proposed = viewModel.currentPlan?.newConfText ?? viewModel.rawConfText
+                    ForEach(DriverCatalog.stutterControls) { descriptor in
+                        Rectangle().fill(NVTheme.hairline).frame(height: 1)
+                        row(descriptor, driver: driver, proposed: proposed)
+                    }
+                } else {
+                    Text(l.t("Đang đọc cấu hình trình điều khiển", "Reading driver settings"))
+                        .foregroundStyle(NVTheme.textSecondary)
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
     }
 
     private func row(_ descriptor: SettingDescriptor, driver: DriverSettings, proposed: String) -> some View {
@@ -124,8 +124,17 @@ struct StutterTroubleshootingRows: View {
         let editable = viewModel.canEdit(id) && enabledValue != nil
         return HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title(id))
-                    .font(.system(size: 13, weight: .medium))
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        settingTitle(id)
+                        settingKey(descriptor.key)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 3) {
+                        settingTitle(id)
+                        settingKey(descriptor.key)
+                    }
+                }
                 Text(description(id))
                     .font(.system(size: 11.5))
                     .foregroundStyle(NVTheme.textSecondary)
@@ -176,6 +185,17 @@ struct StutterTroubleshootingRows: View {
             .fixedSize(horizontal: true, vertical: false)
         }
         .help(descriptor.key)
+    }
+
+    private func settingTitle(_ id: String) -> some View {
+        Text(title(id)).font(.system(size: 13, weight: .medium))
+    }
+
+    private func settingKey(_ key: String) -> some View {
+        Text(key)
+            .font(.system(size: 11, design: .monospaced))
+            .foregroundStyle(NVTheme.textSecondary)
+            .textSelection(.enabled)
     }
 
     private func title(_ id: String) -> String {
