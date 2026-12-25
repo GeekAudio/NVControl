@@ -34,4 +34,30 @@ final class VariableRefreshTests: XCTestCase {
         }
         XCTAssertNil(VRRMode(rawValue: "sometimes"))
     }
+
+    func testDriverControlAndUnavailableModesStayIdle() {
+        for current in [0, 1, 2] {
+            for plan in [VRRPlan(mode: nil, available: true, current: current),
+                         VRRPlan(mode: .fullScreen, available: false, current: current),
+                         VRRPlan(mode: .fullScreen, available: true, current: nil)] {
+                XCTAssertFalse(plan.needsWindowPolling)
+                XCTAssertNil(plan.change { XCTFail("Unexpected window scan"); return true })
+            }
+        }
+    }
+
+    func testFixedChoicesDoNotScanWindows() {
+        for mode in [VRRMode.off, .always] {
+            let plan = VRRPlan(mode: mode, available: true, current: 1)
+            XCTAssertFalse(plan.needsWindowPolling)
+            XCTAssertEqual(plan.change { XCTFail("Unexpected window scan"); return false }, mode == .off ? 0 : 2)
+        }
+    }
+
+    func testFullScreenPollingWritesOnlyOnChange() {
+        let plan = VRRPlan(mode: .fullScreen, available: true, current: 2)
+        XCTAssertTrue(plan.needsWindowPolling)
+        XCTAssertNil(plan.change { true })
+        XCTAssertEqual(plan.change { false }, 0)
+    }
 }

@@ -10,6 +10,7 @@ public enum BanglaStrings {
     // MARK: - Interface
 
     static let interface: [String: String] = [
+        "Driver default": "ড্রাইভারের ডিফল্ট",
         "Variable refresh": "ভ্যারিয়েবল রিফ্রেশ",
         "Full screen only": "শুধু ফুল স্ক্রিনে",
         "Always": "সব সময়",

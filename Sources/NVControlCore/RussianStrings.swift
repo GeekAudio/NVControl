@@ -6,6 +6,7 @@ public enum RussianStrings {
     // MARK: - Interface
 
     static let interface: [String: String] = [
+        "Driver default": "По умолчанию в драйвере",
         "Variable refresh": "Переменная частота обновления",
         "Full screen only": "Только полный экран",
         "Always": "Всегда",

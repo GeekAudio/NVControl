@@ -7,8 +7,8 @@ public enum VRRMode: String, CaseIterable, Sendable {
     case off, fullScreen, always
 
     public static let preferenceKey = "NVControl.vrrMode"
-    public static var saved: VRRMode {
-        UserDefaults.standard.string(forKey: preferenceKey).flatMap(VRRMode.init) ?? .fullScreen
+    public static var saved: VRRMode? {
+        UserDefaults.standard.string(forKey: preferenceKey).flatMap(VRRMode.init)
     }
 
     /// The driver's value: 0 is a fixed refresh rate, 2 a variable one.
@@ -18,6 +18,25 @@ public enum VRRMode: String, CaseIterable, Sendable {
         case .fullScreen: fullScreen ? 2 : 0
         case .always: 2
         }
+    }
+}
+
+/// No preference means that the driver retains control, including policy 1.
+public struct VRRPlan: Sendable {
+    private let mode: VRRMode?
+    private let current: Int?
+
+    public init(mode: VRRMode?, available: Bool, current: Int?) {
+        self.mode = available && current != nil ? mode : nil
+        self.current = current
+    }
+
+    public var needsWindowPolling: Bool { mode == .fullScreen }
+
+    public func change(fullScreen: () -> Bool) -> Int? {
+        guard let mode else { return nil }
+        let wanted = mode.policy(fullScreen: needsWindowPolling && fullScreen())
+        return wanted == current ? nil : wanted
     }
 }
 

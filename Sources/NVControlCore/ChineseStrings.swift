@@ -6,6 +6,7 @@ public enum ChineseStrings {
     // MARK: - Interface
 
     static let interface: [String: String] = [
+        "Driver default": "驱动默认",
         "Variable refresh": "可变刷新率",
         "Full screen only": "仅全屏",
         "Always": "始终",

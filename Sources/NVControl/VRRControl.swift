@@ -8,36 +8,61 @@ private let vrrModeChanged = Notification.Name("io.github.xnpty.NVControl.vrrMod
 @MainActor
 final class VRRWatcher: NSObject {
     private var timer: Timer?
+    private var started = false
 
     func start() {
-        guard timer == nil else { return }
+        guard !started else { return }
+        started = true
         let center = NSWorkspace.shared.notificationCenter
-        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
-                     NSWorkspace.didWakeNotification] {
+        for name in [NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification] {
             center.addObserver(self, selector: #selector(apply), name: name, object: nil)
         }
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(apply), name: vrrModeChanged, object: nil,
                                                             suspensionBehavior: .deliverImmediately)
+        NotificationCenter.default.addObserver(self, selector: #selector(apply),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        apply()
+    }
+
+    private func setWindowPolling(_ enabled: Bool) {
+        guard enabled != (timer != nil) else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
+            if enabled {
+                center.addObserver(self, selector: #selector(apply), name: name, object: nil)
+            } else {
+                center.removeObserver(self, name: name, object: nil)
+            }
+        }
+        guard enabled else {
+            timer?.invalidate()
+            timer = nil
+            return
+        }
         // An app can go full screen without becoming active or changing space.
         let timer = Timer(timeInterval: 1, target: self, selector: #selector(apply), userInfo: nil, repeats: true)
         timer.tolerance = 0.3
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
-        apply()
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
+        started = false
+        setWindowPolling(false)
+        NotificationCenter.default.removeObserver(self)
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         DistributedNotificationCenter.default().removeObserver(self)
     }
 
     @objc private func apply() {
-        guard let current = VRRDriver.policy else { return }
+        guard started else { return }
         let mode = VRRMode.saved
-        let wanted = mode.policy(fullScreen: mode == .fullScreen && Self.frontAppIsFullScreen())
-        if current != wanted { VRRDriver.set(wanted) }
+        let available = mode != nil && VRRDriver.isAvailable
+        let plan = VRRPlan(mode: mode, available: available, current: available ? VRRDriver.policy : nil)
+        setWindowPolling(plan.needsWindowPolling)
+        if let wanted = plan.change(fullScreen: Self.frontAppIsFullScreen) {
+            VRRDriver.set(wanted)
+        }
     }
 
     private static func frontAppIsFullScreen() -> Bool {
@@ -59,6 +84,7 @@ struct VRRControl: View {
 
     private var status: String {
         if running { return l.t("Đang chạy", "Running now") }
+        guard let mode else { return l.t("Mặc định của trình điều khiển", "Driver default") }
         switch mode {
         case .off: return l.t("Tần số quét cố định", "Fixed refresh rate")
         case .fullScreen: return l.t("Chờ ứng dụng toàn màn hình", "Waiting for a full-screen app")
@@ -70,10 +96,12 @@ struct VRRControl: View {
         ProPillSelector(options: [(VRRMode.off.rawValue, l.t("Tắt", "Off")),
                                   (VRRMode.fullScreen.rawValue, l.t("Chỉ toàn màn hình", "Full screen only")),
                                   (VRRMode.always.rawValue, l.t("Luôn bật", "Always"))],
-                        selection: Binding(get: { mode.rawValue }, set: { choice in
+                        selection: Binding(get: { mode?.rawValue ?? "" }, set: { choice in
             guard let next = VRRMode(rawValue: choice) else { return }
             mode = next
             UserDefaults.standard.set(next.rawValue, forKey: VRRMode.preferenceKey)
+            // Flush before waking the separate agent, which may have no polling timer.
+            UserDefaults.standard.synchronize()
             DistributedNotificationCenter.default().postNotificationName(vrrModeChanged, object: nil, userInfo: nil, deliverImmediately: true)
         }))
         .accessibilityElement(children: .contain)
@@ -89,6 +117,7 @@ struct VRRControl: View {
         .task {
             while !Task.isCancelled {
                 available = VRRDriver.isAvailable
+                guard available else { return }
                 running = VRRDriver.isRunning
                 mode = VRRMode.saved
                 try? await Task.sleep(for: .seconds(1))
